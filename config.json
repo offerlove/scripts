@@ -2,7 +2,7 @@
   "Combat": {
     "AimAssist": {
       "Enabled": true,
-      "Snappiness": 0.1,
+      "Snappiness": 0.044,
       "Method": "Camera",
       "FOVSize": 300,
       "Key": "C"
