@@ -1,15 +1,15 @@
 {
   "Combat": {
     "AimAssist": {
-      "Enabled": false,
-      "Snappiness": 0.01,
+      "Enabled": true,
+      "Snappiness": 0.1,
       "Method": "Camera",
       "FOVSize": 300,
       "Key": "C"
     },
     "SilentAim": {
       "Enabled": true,
-      "FOVSize": 134,
+      "FOVSize": 314,
       "HitPart": "HumanoidRootPart",
       "Key": "C"
     },
@@ -62,9 +62,9 @@
     "ESP": {
       "Enabled": false,
       "Names": false,
-      "Health": true,
-      "Box": true,
-      "Distance": true,
+      "Health": false,
+      "Box": false,
+      "Distance": false,
       "MaxDistance": 1000,
       "Key": "T"
     },
@@ -80,7 +80,7 @@
       "Key": "R"
     },
     "WallBang": {
-      "Enabled": false,
+      "Enabled": true,
       "Key": "X"
     },
     "DelayModifier": {
