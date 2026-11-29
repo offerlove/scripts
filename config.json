@@ -60,7 +60,7 @@
   },
   "Visual": {
     "ESP": {
-      "Enabled": false,
+      "Enabled": true,
       "Names": false,
       "Health": false,
       "Box": false,
