@@ -1,0 +1,133 @@
+{
+  "Combat": {
+    "AimAssist": {
+      "Enabled": false,
+      "Snappiness": 0.01,
+      "Method": "Camera",
+      "FOVSize": 300,
+      "Key": "C"
+    },
+    "SilentAim": {
+      "Enabled": true,
+      "FOVSize": 134,
+      "HitPart": "HumanoidRootPart",
+      "Key": "C"
+    },
+    "HitboxExpander": {
+      "Enabled": true,
+      "Size": 4.3,
+      "TargetOnly": true
+    },
+    "TriggerBot": {
+      "Enabled": false,
+      "ClickCooldown": 0,
+      "Mode": "FOV",
+      "Key": "C"
+    }
+  },
+  "Character": {
+    "SpeedHack": {
+      "Enabled": false,
+      "Value": 16,
+      "Activation": "Toggle",
+      "Key": "Q"
+    },
+    "InfJump": {
+      "Enabled": false,
+      "Key": "Space"
+    },
+    "WallJump": {
+      "Enabled": true,
+      "Power": 1.5,
+      "Key": "Space"
+    },
+    "Noclip": {
+      "Enabled": false,
+      "Activation": "Toggle",
+      "Key": "V"
+    },
+    "Fly": {
+      "Enabled": false,
+      "Speed": 60,
+      "Key": "F"
+    },
+    "Macro": {
+      "Enabled": false,
+      "Interval": 0.015,
+      "Activation": "Hold",
+      "Key": "B"
+    }
+  },
+  "Visual": {
+    "ESP": {
+      "Enabled": false,
+      "Names": false,
+      "Health": true,
+      "Box": true,
+      "Distance": true,
+      "MaxDistance": 1000,
+      "Key": "T"
+    },
+    "Chams": {
+      "Enabled": false,
+      "ThroughWalls": true,
+      "Key": "H"
+    }
+  },
+  "Weapon": {
+    "RageMode": {
+      "Enabled": true,
+      "Key": "R"
+    },
+    "WallBang": {
+      "Enabled": false,
+      "Key": "X"
+    },
+    "DelayModifier": {
+      "Enabled": true,
+      "Settings": {
+        "Double-Barrel SG": 71,
+        "TacticalShotgun": 74,
+        "Revolver": 68,
+        "Deagle": 100,
+        "AUG": 100
+      }
+    },
+    "SkinModifier": {
+      "Enabled": true,
+      "UnlockAll": true,
+      "Settings": {
+        "Double-Barrel SG": "Luck",
+        "Revolver": "Luck",
+        "TacticalShotgun": "Electric",
+        "Knife": "Emerald",
+        "Deagle": "Balloon"
+      }
+    }
+  },
+  "Utilities": {
+    "ReportSystem": {
+      "Enabled": true,
+      "Notify": true,
+      "Kick": false,
+      "ReportBack": true
+    },
+    "AntiStomp": {
+      "Enabled": false,
+      "Key": "None"
+    },
+    "PanicGround": {
+      "Enabled": false,
+      "Key": "Q"
+    },
+    "InventorySorter": {
+      "Enabled": false,
+      "Order": [
+        "Double-Barrel SG",
+        "Revolver",
+        "TacticalShotgun",
+        "Knife"
+      ]
+    }
+  }
+}
