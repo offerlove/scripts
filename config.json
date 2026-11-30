@@ -2,7 +2,7 @@
   "Combat": {
     "AimAssist": {
       "Enabled": true,
-      "Snappiness": 0.042,
+      "Snappiness": 0.01,
       "Method": "Camera",
       "FOVSize": 300,
       "Key": "C"
@@ -56,8 +56,8 @@
       "Enabled": true,
       "Names": true,
       "Health": true,
-      "Box": false,
-      "Distance": false,
+      "Box": true,
+      "Distance": true,
       "MaxDistance": 1000,
       "Key": "T"
     },
@@ -73,7 +73,7 @@
       "Key": "R"
     },
     "WallBang": {
-      "Enabled": false,
+      "Enabled": true,
       "Key": "X"
     },
     "DelayModifier": {
