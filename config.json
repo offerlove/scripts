@@ -69,19 +69,19 @@
   },
   "Weapon": {
     "RageMode": {
-      "Enabled": false,
+      "Enabled": true,
       "Key": "R"
     },
     "WallBang": {
-      "Enabled": true,
+      "Enabled": false,
       "Key": "X"
     },
     "DelayModifier": {
       "Enabled": true,
       "Settings": {
-        "Double-Barrel SG": 0,
-        "TacticalShotgun": 0,
-        "Revolver": 0,
+        "Double-Barrel SG": 71,
+        "TacticalShotgun": 74,
+        "Revolver": 68,
         "Deagle": 100,
         "AUG": 100
       }
