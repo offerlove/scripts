@@ -53,7 +53,7 @@
   },
   "Visual": {
     "ESP": {
-      "Enabled": false,
+      "Enabled": true,
       "Names": true,
       "Health": true,
       "Box": true,
