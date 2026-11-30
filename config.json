@@ -53,11 +53,11 @@
   },
   "Visual": {
     "ESP": {
-      "Enabled": false,
+      "Enabled": true,
       "Names": true,
       "Health": true,
-      "Box": true,
-      "Distance": true,
+      "Box": false,
+      "Distance": false,
       "MaxDistance": 1000,
       "Key": "T"
     },
