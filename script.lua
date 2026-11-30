@@ -1,10 +1,10 @@
 -- script.lua | offerlove/scripts
 -- loadstring(game:HttpGet("https://raw.githubusercontent.com/offerlove/scripts/main/script.lua"))()
 
-local HttpService       = game:GetService("HttpService")
-local Players           = game:GetService("Players")
-local RunService        = game:GetService("RunService")
-local UserInputService  = game:GetService("UserInputService")
+local HttpService      = game:GetService("HttpService")
+local Players          = game:GetService("Players")
+local RunService       = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
 
 local CONFIG_URL = "https://raw.githubusercontent.com/offerlove/scripts/main/config.json"
 
@@ -28,113 +28,56 @@ local function fetchConfig()
     end
 end
 
--- poll every 2 seconds
 local pollTimer = 0
 RunService.Heartbeat:Connect(function(dt)
     pollTimer = pollTimer + dt
-    if pollTimer >= 2 then
-        pollTimer = 0
-        fetchConfig()
-    end
+    if pollTimer >= 2 then pollTimer = 0 fetchConfig() end
 end)
-
 fetchConfig()
 
 -- ── KEY MAP ───────────────────────────────────────────
 local keyMap = {}
-for _, v in pairs(Enum.KeyCode:GetEnumItems()) do
-    keyMap[v.Name] = v
-end
+for _, v in pairs(Enum.KeyCode:GetEnumItems()) do keyMap[v.Name] = v end
+local function getKey(k) return keyMap[k] or Enum.KeyCode.Unknown end
 
-local function getKey(k)
-    return keyMap[k] or Enum.KeyCode.Unknown
-end
-
--- ── HELPERS ───────────────────────────────────────────
-local function isEnabled(t, ...)
-    local cur = cfg
-    for _, k in ipairs({t, ...}) do
-        if type(cur) ~= "table" then return false end
-        cur = cur[k]
-    end
-    if type(cur) == "table" then return cur.Enabled == true end
-    return cur == true
-end
-
+-- ── TOGGLE STATES ─────────────────────────────────────
 local toggleStates = {}
-local function handleToggle(id, keyCfg)
-    if not keyCfg then return false end
-    local activation = keyCfg.Activation or "Toggle"
-    local key = getKey(keyCfg.Key or "Unknown")
-    if activation == "Always" then return true end
-    if activation == "Hold" then
-        return UserInputService:IsKeyDown(key)
-    end
-    -- Toggle handled via input event
-    return toggleStates[id] or false
-end
 
--- toggle input
 UserInputService.InputBegan:Connect(function(input, gpe)
     if gpe then return end
-    -- speed toggle
-    if cfg.Character and cfg.Character.SpeedHack then
-        local k = getKey(cfg.Character.SpeedHack.Key or "Q")
-        if input.KeyCode == k and cfg.Character.SpeedHack.Activation == "Toggle" then
-            toggleStates["speed"] = not (toggleStates["speed"] or false)
+    local function check(cfgPath, id)
+        local c = cfg
+        for _, k in ipairs(cfgPath) do
+            if type(c) ~= "table" then return end
+            c = c[k]
+        end
+        if type(c) == "table" and c.Key then
+            if input.KeyCode == getKey(c.Key) then
+                toggleStates[id] = not (toggleStates[id] or false)
+            end
         end
     end
-    -- fly toggle
-    if cfg.Character and cfg.Character.Fly then
-        local k = getKey(cfg.Character.Fly.Key or "F")
-        if input.KeyCode == k then
-            toggleStates["fly"] = not (toggleStates["fly"] or false)
-        end
-    end
-    -- noclip toggle
-    if cfg.Character and cfg.Character.Noclip then
-        local k = getKey(cfg.Character.Noclip.Key or "V")
-        if input.KeyCode == k then
-            toggleStates["noclip"] = not (toggleStates["noclip"] or false)
-        end
-    end
-    -- esp toggle
-    if cfg.Visual and cfg.Visual.ESP then
-        local k = getKey(cfg.Visual.ESP.Key or "T")
-        if input.KeyCode == k then
-            toggleStates["esp"] = not (toggleStates["esp"] or false)
-        end
-    end
-    -- macro toggle
-    if cfg.Character and cfg.Character.Macro then
-        local k = getKey(cfg.Character.Macro.Key or "B")
-        if input.KeyCode == k and cfg.Character.Macro.Activation == "Toggle" then
-            toggleStates["macro"] = not (toggleStates["macro"] or false)
-        end
-    end
+    check({"Character","SpeedHack"}, "speed")
+    check({"Character","Fly"}, "fly")
+    check({"Character","Noclip"}, "noclip")
+    check({"Visual","ESP"}, "esp")
+    check({"Character","Macro"}, "macro")
 end)
 
 -- ── ESP ───────────────────────────────────────────────
 local espBillboards = {}
-
 local function removeESP(player)
-    if espBillboards[player] then
-        espBillboards[player]:Destroy()
-        espBillboards[player] = nil
-    end
+    if espBillboards[player] then espBillboards[player]:Destroy() espBillboards[player] = nil end
 end
 
 local function addESP(player)
     if player == lp then return end
-
     local function onChar(c)
         task.wait(0.5)
         local hrp = c:FindFirstChild("HumanoidRootPart")
         local h   = c:FindFirstChild("Humanoid")
         if not hrp then return end
-
         if espBillboards[player] then espBillboards[player]:Destroy() end
-
         local bb = Instance.new("BillboardGui")
         bb.Name = "VANTA_ESP"
         bb.AlwaysOnTop = true
@@ -142,65 +85,47 @@ local function addESP(player)
         bb.StudsOffset = Vector3.new(0, 3.5, 0)
         bb.Parent = hrp
         espBillboards[player] = bb
-
         local nameLbl = Instance.new("TextLabel", bb)
-        nameLbl.Name = "NameLbl"
-        nameLbl.Size = UDim2.new(1, 0, 0.45, 0)
+        nameLbl.Size = UDim2.new(1,0,0.45,0)
         nameLbl.BackgroundTransparency = 1
-        nameLbl.TextColor3 = Color3.fromRGB(255, 80, 80)
+        nameLbl.TextColor3 = Color3.fromRGB(255,80,80)
         nameLbl.TextStrokeTransparency = 0
         nameLbl.Font = Enum.Font.GothamBold
         nameLbl.TextSize = 13
-        nameLbl.Text = player.Name
-
         local hpLbl = Instance.new("TextLabel", bb)
-        hpLbl.Name = "HpLbl"
-        hpLbl.Size = UDim2.new(1, 0, 0.3, 0)
-        hpLbl.Position = UDim2.new(0, 0, 0.45, 0)
+        hpLbl.Size = UDim2.new(1,0,0.3,0)
+        hpLbl.Position = UDim2.new(0,0,0.45,0)
         hpLbl.BackgroundTransparency = 1
-        hpLbl.TextColor3 = Color3.fromRGB(100, 255, 100)
+        hpLbl.TextColor3 = Color3.fromRGB(100,255,100)
         hpLbl.TextStrokeTransparency = 0
         hpLbl.Font = Enum.Font.Gotham
         hpLbl.TextSize = 11
-
         local distLbl = Instance.new("TextLabel", bb)
-        distLbl.Name = "DistLbl"
-        distLbl.Size = UDim2.new(1, 0, 0.25, 0)
-        distLbl.Position = UDim2.new(0, 0, 0.75, 0)
+        distLbl.Size = UDim2.new(1,0,0.25,0)
+        distLbl.Position = UDim2.new(0,0,0.75,0)
         distLbl.BackgroundTransparency = 1
-        distLbl.TextColor3 = Color3.fromRGB(180, 180, 180)
+        distLbl.TextColor3 = Color3.fromRGB(180,180,180)
         distLbl.TextStrokeTransparency = 0
         distLbl.Font = Enum.Font.Gotham
         distLbl.TextSize = 10
-
         RunService.Heartbeat:Connect(function()
             if not bb or not bb.Parent then return end
             local espCfg = cfg.Visual and cfg.Visual.ESP
-            if not espCfg then bb.Enabled = false return end
-
-            local espOn = espCfg.Enabled and toggleStates["esp"] ~= false
-            if not espOn then bb.Enabled = false return end
-
+            if not espCfg or not espCfg.Enabled then bb.Enabled = false return end
             local dist = root and (hrp.Position - root.Position).Magnitude or 0
-            local maxDist = espCfg.MaxDistance or 1000
-            bb.Enabled = dist <= maxDist
-
+            bb.Enabled = dist <= (espCfg.MaxDistance or 1000)
             nameLbl.Visible = espCfg.Names == true
             nameLbl.Text = player.Name
-
             hpLbl.Visible = espCfg.Health == true
-            if h then hpLbl.Text = math.floor(h.Health) .. " HP" end
-
+            if h then hpLbl.Text = math.floor(h.Health).." HP" end
             distLbl.Visible = espCfg.Distance == true
-            distLbl.Text = math.floor(dist) .. "m"
+            distLbl.Text = math.floor(dist).."m"
         end)
     end
-
     if player.Character then onChar(player.Character) end
     player.CharacterAdded:Connect(onChar)
     player.CharacterRemoving:Connect(function() removeESP(player) end)
 end
-
 for _, p in pairs(Players:GetPlayers()) do addESP(p) end
 Players.PlayerAdded:Connect(addESP)
 Players.PlayerRemoving:Connect(removeESP)
@@ -212,10 +137,7 @@ RunService.Heartbeat:Connect(function()
     for _, p in pairs(Players:GetPlayers()) do
         if p ~= lp and p.Character then
             local hrp = p.Character:FindFirstChild("HumanoidRootPart")
-            if hrp then
-                local s = hbCfg.Size or 4.32
-                hrp.Size = Vector3.new(s, s, s)
-            end
+            if hrp then local s = hbCfg.Size or 4.32 hrp.Size = Vector3.new(s,s,s) end
         end
     end
 end)
@@ -235,19 +157,15 @@ saMT.__namecall = newcclosure(function(self, ...)
                 local hrp = p.Character:FindFirstChild("HumanoidRootPart")
                 if hrp then
                     local d = (hrp.Position - root.Position).Magnitude
-                    if d < closestDist then
-                        closestDist = d
-                        closest = hrp
-                    end
+                    if d < closestDist then closestDist = d closest = hrp end
                 end
             end
         end
         if closest then
             local fov = saCfg.FOVSize or 134
-            local screenPos = workspace.CurrentCamera:WorldToScreenPoint(closest.Position)
-            local center = Vector2.new(workspace.CurrentCamera.ViewportSize.X/2, workspace.CurrentCamera.ViewportSize.Y/2)
-            local dist2d = (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude
-            if dist2d <= fov then
+            local sp = workspace.CurrentCamera:WorldToScreenPoint(closest.Position)
+            local c = workspace.CurrentCamera.ViewportSize / 2
+            if (Vector2.new(sp.X, sp.Y) - c).Magnitude <= fov then
                 for i, v in pairs(args) do
                     if typeof(v) == "Instance" and v:IsA("BasePart") then args[i] = closest end
                     if typeof(v) == "CFrame" then args[i] = closest.CFrame end
@@ -264,69 +182,69 @@ setreadonly(saMT, true)
 RunService.Heartbeat:Connect(function()
     local sCfg = cfg.Character and cfg.Character.SpeedHack
     if not sCfg or not sCfg.Enabled then
-        if hum then hum.WalkSpeed = 16 end
-        return
+        hum.WalkSpeed = 16 return
     end
     local active = false
-    local activation = sCfg.Activation or "Toggle"
-    if activation == "Always" then
-        active = true
-    elseif activation == "Hold" then
-        active = UserInputService:IsKeyDown(getKey(sCfg.Key or "Q"))
-    elseif activation == "Toggle" then
-        active = toggleStates["speed"] or false
-    end
-    if hum then hum.WalkSpeed = active and (sCfg.Value or 16) or 16 end
+    local act = sCfg.Activation or "Toggle"
+    if act == "Always" then active = true
+    elseif act == "Hold" then active = UserInputService:IsKeyDown(getKey(sCfg.Key or "Q"))
+    elseif act == "Toggle" then active = toggleStates["speed"] or false end
+    hum.WalkSpeed = active and (sCfg.Value or 16) or 16
 end)
 
 -- ── INF JUMP ──────────────────────────────────────────
 UserInputService.JumpRequest:Connect(function()
     local jCfg = cfg.Character and cfg.Character.InfJump
-    if jCfg and jCfg.Enabled and hum then
-        hum:ChangeState(Enum.HumanoidStateType.Jumping)
-    end
+    if jCfg and jCfg.Enabled then hum:ChangeState(Enum.HumanoidStateType.Jumping) end
 end)
 
 -- ── NOCLIP ────────────────────────────────────────────
 RunService.Stepped:Connect(function()
     local nCfg = cfg.Character and cfg.Character.Noclip
-    if not nCfg or not nCfg.Enabled then return end
-    if not toggleStates["noclip"] then return end
+    if not nCfg or not nCfg.Enabled or not toggleStates["noclip"] then return end
     for _, part in pairs(char:GetDescendants()) do
         if part:IsA("BasePart") then part.CanCollide = false end
     end
 end)
 
 -- ── FLY ───────────────────────────────────────────────
+-- bodymovers created ONLY when fly activates, destroyed when it deactivates
 local flyBG, flyBV
-do
-    flyBG = Instance.new("BodyGyro", root)
-    flyBG.MaxTorque = Vector3.new(1e9, 1e9, 1e9)
-    flyBG.D = 100
-    flyBG.P = 1e4
-
-    flyBV = Instance.new("BodyVelocity", root)
-    flyBV.MaxForce = Vector3.new(1e9, 1e9, 1e9)
-    flyBV.Velocity = Vector3.zero
-end
+local flyActive = false
 
 RunService.Heartbeat:Connect(function()
     local fCfg = cfg.Character and cfg.Character.Fly
-    if not fCfg or not fCfg.Enabled or not toggleStates["fly"] then
-        if flyBV then flyBV.Velocity = Vector3.zero end
-        return
+    local shouldFly = fCfg and fCfg.Enabled and (toggleStates["fly"] or false)
+
+    if shouldFly and not flyActive then
+        -- activate
+        flyBG = Instance.new("BodyGyro", root)
+        flyBG.MaxTorque = Vector3.new(1e9,1e9,1e9)
+        flyBG.D = 100 flyBG.P = 1e4
+        flyBV = Instance.new("BodyVelocity", root)
+        flyBV.MaxForce = Vector3.new(1e9,1e9,1e9)
+        flyBV.Velocity = Vector3.zero
+        flyActive = true
+    elseif not shouldFly and flyActive then
+        -- deactivate — destroy so they stop affecting physics
+        if flyBG then flyBG:Destroy() flyBG = nil end
+        if flyBV then flyBV:Destroy() flyBV = nil end
+        flyActive = false
     end
-    local cam = workspace.CurrentCamera
-    local spd = fCfg.Speed or 60
-    local mv = Vector3.zero
-    if UserInputService:IsKeyDown(Enum.KeyCode.W) then mv = mv + cam.CFrame.LookVector end
-    if UserInputService:IsKeyDown(Enum.KeyCode.S) then mv = mv - cam.CFrame.LookVector end
-    if UserInputService:IsKeyDown(Enum.KeyCode.A) then mv = mv - cam.CFrame.RightVector end
-    if UserInputService:IsKeyDown(Enum.KeyCode.D) then mv = mv + cam.CFrame.RightVector end
-    if UserInputService:IsKeyDown(Enum.KeyCode.Space) then mv = mv + Vector3.new(0,1,0) end
-    if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then mv = mv - Vector3.new(0,1,0) end
-    flyBV.Velocity = mv * spd
-    flyBG.CFrame = cam.CFrame
+
+    if shouldFly and flyBV and flyBG then
+        local cam = workspace.CurrentCamera
+        local spd = fCfg.Speed or 60
+        local mv = Vector3.zero
+        if UserInputService:IsKeyDown(Enum.KeyCode.W) then mv = mv + cam.CFrame.LookVector end
+        if UserInputService:IsKeyDown(Enum.KeyCode.S) then mv = mv - cam.CFrame.LookVector end
+        if UserInputService:IsKeyDown(Enum.KeyCode.A) then mv = mv - cam.CFrame.RightVector end
+        if UserInputService:IsKeyDown(Enum.KeyCode.D) then mv = mv + cam.CFrame.RightVector end
+        if UserInputService:IsKeyDown(Enum.KeyCode.Space) then mv = mv + Vector3.new(0,1,0) end
+        if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then mv = mv - Vector3.new(0,1,0) end
+        flyBV.Velocity = mv * spd
+        flyBG.CFrame = cam.CFrame
+    end
 end)
 
 -- ── MACRO ─────────────────────────────────────────────
@@ -335,15 +253,11 @@ RunService.Heartbeat:Connect(function(dt)
     local mCfg = cfg.Character and cfg.Character.Macro
     if not mCfg or not mCfg.Enabled then return end
     local active = false
-    if mCfg.Activation == "Hold" then
-        active = UserInputService:IsKeyDown(getKey(mCfg.Key or "B"))
-    elseif mCfg.Activation == "Toggle" then
-        active = toggleStates["macro"] or false
-    end
+    if mCfg.Activation == "Hold" then active = UserInputService:IsKeyDown(getKey(mCfg.Key or "B"))
+    elseif mCfg.Activation == "Toggle" then active = toggleStates["macro"] or false end
     if not active then macroTimer = 0 return end
     macroTimer = macroTimer + dt
-    local interval = mCfg.Interval or 0.015
-    if macroTimer >= interval then
+    if macroTimer >= (mCfg.Interval or 0.015) then
         macroTimer = 0
         mouse1click()
     end
