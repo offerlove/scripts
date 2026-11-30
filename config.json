@@ -2,14 +2,14 @@
   "Combat": {
     "AimAssist": {
       "Enabled": true,
-      "Snappiness": 0.044,
+      "Snappiness": 0.042,
       "Method": "Camera",
       "FOVSize": 300,
       "Key": "C"
     },
     "SilentAim": {
       "Enabled": true,
-      "FOVSize": 314,
+      "FOVSize": 134,
       "HitPart": "HumanoidRootPart",
       "Key": "C"
     },
@@ -21,7 +21,6 @@
     "TriggerBot": {
       "Enabled": false,
       "ClickCooldown": 0,
-      "Mode": "FOV",
       "Key": "C"
     }
   },
@@ -36,14 +35,8 @@
       "Enabled": false,
       "Key": "Space"
     },
-    "WallJump": {
-      "Enabled": true,
-      "Power": 1.5,
-      "Key": "Space"
-    },
     "Noclip": {
       "Enabled": false,
-      "Activation": "Toggle",
       "Key": "V"
     },
     "Fly": {
@@ -63,8 +56,8 @@
       "Enabled": true,
       "Names": true,
       "Health": true,
-      "Box": true,
-      "Distance": true,
+      "Box": false,
+      "Distance": false,
       "MaxDistance": 1000,
       "Key": "T"
     },
@@ -76,7 +69,7 @@
   },
   "Weapon": {
     "RageMode": {
-      "Enabled": true,
+      "Enabled": false,
       "Key": "R"
     },
     "WallBang": {
@@ -86,9 +79,9 @@
     "DelayModifier": {
       "Enabled": true,
       "Settings": {
-        "Double-Barrel SG": 71,
-        "TacticalShotgun": 74,
-        "Revolver": 68,
+        "Double-Barrel SG": 0,
+        "TacticalShotgun": 0,
+        "Revolver": 0,
         "Deagle": 100,
         "AUG": 100
       }
@@ -119,15 +112,6 @@
     "PanicGround": {
       "Enabled": false,
       "Key": "Q"
-    },
-    "InventorySorter": {
-      "Enabled": false,
-      "Order": [
-        "Double-Barrel SG",
-        "Revolver",
-        "TacticalShotgun",
-        "Knife"
-      ]
     }
   }
 }
