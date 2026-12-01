@@ -26,7 +26,7 @@
   },
   "Character": {
     "SpeedHack": {
-      "Enabled": true,
+      "Enabled": false,
       "Value": 36,
       "Activation": "Toggle",
       "Key": "Q"
@@ -56,7 +56,7 @@
       "Enabled": true,
       "Names": true,
       "Health": true,
-      "Box": true,
+      "Box": false,
       "Distance": true,
       "MaxDistance": 1000,
       "Key": "T"
