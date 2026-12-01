@@ -1,875 +1,1198 @@
---[[
-    =====================================================
-    Da Hood Script | Potassium Executor
-    Author  : offerlove
-    GitHub  : https://github.com/offerlove/scripts
-    Config  : https://raw.githubusercontent.com/offerlove/scripts/main/config.json
-    Inject  : loadstring(game:HttpGet("https://raw.githubusercontent.com/offerlove/scripts/main/script.lua"))()
-    Poll    : every 2 seconds via jsDelivr (instant cache)
-    =====================================================
-]]--
+-- fopascc | Da Hood | v18 | Potassium
+-- loadstring(game:HttpGet("https://raw.githubusercontent.com/offerlove/scripts/main/script.lua"))()
+-- INSERT = menu | C = camlock | Q = speed | T = aim viewer
 
--- ═══════════════════════════════════════════════════════
---  SERVICES
--- ═══════════════════════════════════════════════════════
+-- ── executor globals ──────────────────────────────────────────────
+local _hook    = hookmetamethod
+local _closure = newcclosure
+local _draw    = Drawing
 
-local Players          = game:GetService("Players")
-local RunService       = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
-local HttpService      = game:GetService("HttpService")
-local TweenService     = game:GetService("TweenService")
-local Lighting         = game:GetService("Lighting")
-local StarterGui       = game:GetService("StarterGui")
-local GuiService       = game:GetService("GuiService")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-
--- ═══════════════════════════════════════════════════════
---  CONSTANTS
--- ═══════════════════════════════════════════════════════
-
-local CONFIG_URL   = "https://raw.githubusercontent.com/offerlove/scripts/main/config.json"
-local SCRIPT_NAME  = "[DaHood]"
-local POLL_RATE    = 2       -- seconds between config fetches
-local VERSION      = "2.0.0"
-
--- ═══════════════════════════════════════════════════════
---  GLOBALS
--- ═══════════════════════════════════════════════════════
-
+-- ── services ──────────────────────────────────────────────────────
+local Players      = game:GetService("Players")
+local UIS          = game:GetService("UserInputService")
+local RunService   = game:GetService("RunService")
+local HttpService  = game:GetService("HttpService")
 local lp           = Players.LocalPlayer
+local cam          = workspace.CurrentCamera
 local mouse        = lp:GetMouse()
-local Camera       = workspace.CurrentCamera
-local cfg          = {}
-local lastRaw      = ""
-local toggles      = {}
-local pollTimer    = 0
-local connections  = {}
-local espObjects   = {}
-local chamsParts   = {}
-local flyBG        = nil
-local flyBV        = nil
-local flyActive    = false
-local macroTimer   = 0
-local tbCooldown   = false
-local noclipActive = false
-local rageModeOn   = false
-local wallBangOn   = false
 
--- ═══════════════════════════════════════════════════════
---  UTILITY FUNCTIONS
--- ═══════════════════════════════════════════════════════
-
--- safely get a nested value from a table using dot-path keys
-local function deepGet(t, ...)
-    local cur = t
-    for _, k in ipairs({...}) do
-        if type(cur) ~= "table" then return nil end
-        cur = cur[k]
-        if cur == nil then return nil end
-    end
-    return cur
-end
-
--- check if a feature is enabled in config
-local function isOn(...)
-    local v = deepGet(cfg, ...)
-    if type(v) == "table" then return v.Enabled == true end
-    return v == true
-end
-
--- get current character (safe)
-local function getChar()
-    return lp.Character
-end
-
--- get HumanoidRootPart (safe)
-local function getRoot()
-    local c = getChar()
-    if not c then return nil end
-    return c:FindFirstChild("HumanoidRootPart")
-end
-
--- get Humanoid (safe)
-local function getHum()
-    local c = getChar()
-    if not c then return nil end
-    return c:FindFirstChildOfClass("Humanoid")
-end
-
--- map key name string to KeyCode enum
-local keyMap = {}
-for _, v in pairs(Enum.KeyCode:GetEnumItems()) do
-    keyMap[v.Name] = v
-end
-
-local function getKey(k)
-    if not k or k == "None" then return Enum.KeyCode.Unknown end
-    return keyMap[k] or Enum.KeyCode.Unknown
-end
-
--- world to screen (returns Vector2, bool)
-local function worldToScreen(pos)
-    local sp, vis = Camera:WorldToScreenPoint(pos)
-    return Vector2.new(sp.X, sp.Y), vis, sp.Z
-end
-
--- screen center
-local function screenCenter()
-    return Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
-end
-
--- distance between two Vector3 positions
-local function dist3(a, b)
-    return (a - b).Magnitude
-end
-
--- clamp a number
-local function clamp(v, mn, mx)
-    return math.max(mn, math.min(mx, v))
-end
-
--- round to decimals
-local function round(n, dec)
-    local m = 10 ^ (dec or 0)
-    return math.floor(n * m + 0.5) / m
-end
-
--- print with prefix
-local function log(msg)
-    print(SCRIPT_NAME .. " " .. tostring(msg))
-end
-
--- notification (safe)
-local function notify(title, text, dur)
-    pcall(function()
-        StarterGui:SetCore("SendNotification", {
-            Title    = title or SCRIPT_NAME,
-            Text     = text  or "",
-            Duration = dur   or 3,
-        })
-    end)
-end
-
--- disconnect a list of connections
-local function disconnectAll(list)
-    for _, c in pairs(list) do
-        if c and typeof(c) == "RBXScriptConnection" then
-            pcall(function() c:Disconnect() end)
-        end
-    end
-end
-
--- safely destroy an instance
-local function safeDestroy(obj)
-    if obj and obj.Parent then
-        pcall(function() obj:Destroy() end)
-    end
-end
-
--- get all alive enemy players
-local function getEnemies()
-    local list = {}
-    for _, p in pairs(Players:GetPlayers()) do
-        if p ~= lp and p.Character then
-            local h   = p.Character:FindFirstChildOfClass("Humanoid")
-            local hrp = p.Character:FindFirstChild("HumanoidRootPart")
-            if h and hrp and h.Health > 0 then
-                table.insert(list, p)
-            end
-        end
-    end
-    return list
-end
-
--- get closest enemy to screen center within fov
-local function getClosestToCenter(fovRadius)
-    local center  = screenCenter()
-    local closest = nil
-    local minDist = fovRadius or math.huge
-    for _, p in pairs(getEnemies()) do
-        local hrp = p.Character:FindFirstChild("HumanoidRootPart")
-        if hrp then
-            local sp, vis = worldToScreen(hrp.Position)
-            if vis then
-                local d = (sp - center).Magnitude
-                if d < minDist then
-                    minDist = d
-                    closest = p
-                end
-            end
-        end
-    end
-    return closest, minDist
-end
-
--- ═══════════════════════════════════════════════════════
---  CONFIG SYSTEM
--- ═══════════════════════════════════════════════════════
+-- ── remote config ─────────────────────────────────────────────────
+local CONFIG_URL = "https://raw.githubusercontent.com/offerlove/scripts/main/config.json"
+local lastRaw    = ""
+local remoteCfg  = {}
+local pollTimer  = 0
 
 local function fetchConfig()
     local ok, raw = pcall(function()
         return game:HttpGet(CONFIG_URL .. "?nc=" .. tostring(math.random(1, 2147483647)))
     end)
-
-    if not ok or not raw then return end
-    if raw == lastRaw then return end
-
-    local ok2, decoded = pcall(function()
-        return HttpService:JSONDecode(raw)
-    end)
-
+    if not ok or not raw or raw == lastRaw then return end
+    local ok2, decoded = pcall(HttpService.JSONDecode, HttpService, raw)
     if ok2 and type(decoded) == "table" then
-        cfg     = decoded
-        lastRaw = raw
-        log("config updated")
+        remoteCfg = decoded
+        lastRaw   = raw
     end
 end
 
--- poll every POLL_RATE seconds
+-- poll every 1 second
 RunService.Heartbeat:Connect(function(dt)
     pollTimer += dt
-    if pollTimer >= POLL_RATE then
+    if pollTimer >= 1 then
         pollTimer = 0
-        fetchConfig()
+        task.spawn(fetchConfig)
     end
 end)
 
--- initial fetch
-fetchConfig()
+task.spawn(fetchConfig)
 
--- ═══════════════════════════════════════════════════════
---  TOGGLE INPUT SYSTEM
--- ═══════════════════════════════════════════════════════
-
-local toggleBindings = {
-    { path = {"Character","SpeedHack"}, id = "speed"  },
-    { path = {"Character","Fly"},       id = "fly"    },
-    { path = {"Character","Noclip"},    id = "noclip" },
-    { path = {"Visual","ESP"},          id = "esp"    },
-    { path = {"Character","Macro"},     id = "macro"  },
-    { path = {"Combat","AimAssist"},    id = "aim"    },
-    { path = {"Visual","Chams"},        id = "chams"  },
+-- ── local cfg (source of truth for UI) ───────────────────────────
+local cfg = {
+    SA  = {on=false, range=631},
+    CL  = {on=false, range=1000, snap=0.12, wall=true},
+    HB  = {on=false, size=30, transparent=true, color=Color3.fromRGB(255,0,0)},
+    ESP = {on=false, names=true, health=true, box=false},
+    SPD = {on=false, amt=40},
+    WJ  = {on=false, power=1.4},
+    NJC = false,
+    AT  = false,
+    HL  = false,
+    FLY = {on=false, speed=60},
+    NC  = {on=false},
+    IJ  = false,
+    AV  = {on=false},
 }
 
-UserInputService.InputBegan:Connect(function(input, gpe)
-    if gpe then return end
+-- apply remote config values into local cfg every poll
+local function applyRemoteCfg()
+    local r = remoteCfg
+    if not r or type(r) ~= "table" then return end
 
-    for _, binding in ipairs(toggleBindings) do
-        local c = deepGet(cfg, table.unpack(binding.path))
-        if type(c) == "table" and c.Key then
-            local act = c.Activation or "Toggle"
-            if input.KeyCode == getKey(c.Key) then
-                if act == "Toggle" then
-                    toggles[binding.id] = not (toggles[binding.id] or false)
-                    log(binding.id .. " -> " .. tostring(toggles[binding.id]))
-                end
-            end
-        end
+    local function rb(t, k) return type(t) == "table" and t[k] == true end
+    local function rn(t, k, def) return type(t) == "table" and type(t[k]) == "number" and t[k] or def end
+
+    local SA  = r.Combat and r.Combat.SilentAim
+    local CL  = r.Combat and r.Combat.AimAssist
+    local HB  = r.Combat and r.Combat.HitboxExpander
+    local ESP = r.Visual and r.Visual.ESP
+    local SPD = r.Character and r.Character.SpeedHack
+    local FLY = r.Character and r.Character.Fly
+    local NC  = r.Character and r.Character.Noclip
+    local IJ  = r.Character and r.Character.InfJump
+    local AV  = r.Visual and r.Visual.AimViewer
+
+    if SA  then cfg.SA.on    = rb(SA,  "Enabled"); cfg.SA.range  = rn(SA,  "FOVSize",  631)  end
+    if CL  then cfg.CL.on    = rb(CL,  "Enabled"); cfg.CL.snap   = rn(CL,  "Snappiness",0.12) end
+    if HB  then
+        cfg.HB.on          = rb(HB,  "Enabled")
+        cfg.HB.size        = rn(HB,  "Size",       30)
+        cfg.HB.transparent = rb(HB,  "Transparent") or false
     end
+    if ESP then
+        cfg.ESP.on     = rb(ESP, "Enabled")
+        cfg.ESP.names  = rb(ESP, "Names")
+        cfg.ESP.health = rb(ESP, "Health")
+        cfg.ESP.box    = rb(ESP, "Box")
+    end
+    if SPD then cfg.SPD.on  = rb(SPD, "Enabled"); cfg.SPD.amt   = rn(SPD, "Value", 40)   end
+    if FLY then cfg.FLY.on  = rb(FLY, "Enabled"); cfg.FLY.speed = rn(FLY, "Speed", 60)   end
+    if NC  then cfg.NC.on   = rb(NC,  "Enabled") end
+    if IJ  then cfg.IJ      = rb(IJ,  "Enabled") end
+    if AV  then cfg.AV.on   = rb(AV,  "Enabled") end
+end
 
-    -- panic ground
-    local pCfg = deepGet(cfg, "Utilities", "PanicGround")
-    if pCfg and pCfg.Enabled and input.KeyCode == getKey(pCfg.Key) then
-        local root = getRoot()
-        if root then
-            local ray = workspace:Raycast(root.Position, Vector3.new(0, -500, 0))
-            if ray then
-                root.CFrame = CFrame.new(ray.Position + Vector3.new(0, 3, 0))
-                notify(SCRIPT_NAME, "Panic ground!")
-            end
-        end
+RunService.Heartbeat:Connect(function()
+    if remoteCfg and next(remoteCfg) then
+        applyRemoteCfg()
     end
 end)
 
--- ═══════════════════════════════════════════════════════
---  ESP SYSTEM
--- ═══════════════════════════════════════════════════════
+-- ── helpers ───────────────────────────────────────────────────────
+local function getChar() return lp.Character end
+local function getRoot() local c=getChar() return c and c:FindFirstChild("HumanoidRootPart") end
+local function getHum()  local c=getChar() return c and c:FindFirstChildOfClass("Humanoid") end
 
-local function cleanESP(player)
+local function isAlive(p)
+    if not p or not p.Character then return false end
+    local h = p.Character:FindFirstChildOfClass("Humanoid")
+    return h and h.Health > 0
+end
+
+local function getEnemies()
+    local t = {}
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= lp and isAlive(p) then t[#t+1] = p end
+    end
+    return t
+end
+
+local function stripBrackets(s)
+    return s:gsub("%[",""):gsub("%]",""):lower()
+end
+
+local function getClosestEnemy(range)
+    local center = Vector2.new(cam.ViewportSize.X/2, cam.ViewportSize.Y/2)
+    local best, minD = nil, math.huge
+    for _, p in ipairs(getEnemies()) do
+        local root = p.Character:FindFirstChild("HumanoidRootPart")
+        if root then
+            local sp, on = cam:WorldToViewportPoint(root.Position)
+            if on and sp.Z > 0 then
+                local sd = (Vector2.new(sp.X, sp.Y) - center).Magnitude
+                local myR = getRoot()
+                local wd = myR and (root.Position - myR.Position).Magnitude or 0
+                if sd < minD and wd <= range then minD = sd; best = p end
+            end
+        end
+    end
+    return best
+end
+
+local function getClosestEnemyMouse()
+    local best, minD = nil, math.huge
+    for _, p in ipairs(getEnemies()) do
+        if p.Character and p.Character:FindFirstChild("HumanoidRootPart") then
+            local sp = cam:WorldToViewportPoint(p.Character.PrimaryPart.Position)
+            local d = (Vector2.new(sp.X, sp.Y) - Vector2.new(mouse.X, mouse.Y)).Magnitude
+            if d < minD then minD = d; best = p end
+        end
+    end
+    return best
+end
+
+local function getClosestPart(player)
+    if not player or not player.Character then return nil end
+    local center = Vector2.new(cam.ViewportSize.X/2, cam.ViewportSize.Y/2)
+    local best, minD = nil, math.huge
+    for _, part in ipairs(player.Character:GetDescendants()) do
+        if part:IsA("BasePart") and part.Name ~= "HumanoidRootPart" then
+            local sp, on = cam:WorldToViewportPoint(part.Position)
+            if on and sp.Z > 0 then
+                local d = (Vector2.new(sp.X, sp.Y) - center).Magnitude
+                if d < minD then minD = d; best = part end
+            end
+        end
+    end
+    return best or player.Character:FindFirstChild("Head")
+end
+
+local function newDraw(kind, props)
+    local o = _draw.new(kind)
+    for k, v in pairs(props) do o[k] = v end
+    return o
+end
+
+-- ── game state ────────────────────────────────────────────────────
+local camlockTarget  = nil
+local targetedPlayer = nil
+local espObjects     = {}
+local _saPart        = nil
+local _saTimer       = 0
+local _tESP          = 0
+local _tHB           = 0
+
+-- ─────────────────────────────────────────────────────────────────
+--  UI
+-- ─────────────────────────────────────────────────────────────────
+local gui = Instance.new("ScreenGui")
+gui.Name           = "fopascc"
+gui.ResetOnSpawn   = false
+gui.DisplayOrder   = 999
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+local ok2, gh = pcall(gethui)
+gui.Parent = (ok2 and gh) or lp:WaitForChild("PlayerGui")
+
+local function new(cls, props, parent)
+    local o = Instance.new(cls)
+    for k, v in pairs(props) do o[k] = v end
+    if parent then o.Parent = parent end
+    return o
+end
+local function corner(r, p) new("UICorner", {CornerRadius=UDim.new(0,r)}, p) end
+local function stroke(c, p) new("UIStroke", {Color=c, Thickness=1}, p) end
+local function pad(l, r, t, b, p)
+    new("UIPadding", {
+        PaddingLeft=UDim.new(0,l), PaddingRight=UDim.new(0,r),
+        PaddingTop=UDim.new(0,t),  PaddingBottom=UDim.new(0,b)
+    }, p)
+end
+
+local COL = {
+    BG    = Color3.fromRGB(10,10,12),
+    PANEL = Color3.fromRGB(16,16,20),
+    BORD  = Color3.fromRGB(38,38,48),
+    TAB_A = Color3.fromRGB(30,30,38),
+    TAB_I = Color3.fromRGB(14,14,18),
+    TEXT  = Color3.fromRGB(220,220,230),
+    DIM   = Color3.fromRGB(90,90,100),
+    ON    = Color3.fromRGB(139,149,246),
+    OFF   = Color3.fromRGB(38,38,48),
+    SLBG  = Color3.fromRGB(30,30,40),
+    SLFL  = Color3.fromRGB(139,149,246),
+    TITLE = Color3.fromRGB(14,14,18),
+    GREEN = Color3.fromRGB(80,220,120),
+    RED   = Color3.fromRGB(220,80,80),
+}
+
+local win = new("Frame", {
+    Size=UDim2.new(0,520,0,600),
+    Position=UDim2.new(0,100,0,60),
+    BackgroundColor3=COL.BG,
+    BorderSizePixel=0,
+    Active=true,
+    Draggable=true,
+}, gui)
+corner(8, win)
+stroke(COL.BORD, win)
+
+local tbar = new("Frame", {
+    Size=UDim2.new(1,0,0,32),
+    BackgroundColor3=COL.TITLE,
+    BorderSizePixel=0,
+}, win)
+corner(8, tbar)
+new("Frame", {
+    Size=UDim2.new(1,0,0,8),
+    Position=UDim2.new(0,0,1,-8),
+    BackgroundColor3=COL.TITLE,
+    BorderSizePixel=0
+}, tbar)
+new("TextLabel", {
+    Size=UDim2.new(1,-40,1,0),
+    BackgroundTransparency=1,
+    Text="  fopascc  ·  da hood  ·  v18",
+    TextColor3=COL.TEXT,
+    Font=Enum.Font.GothamBold,
+    TextSize=13,
+    TextXAlignment=Enum.TextXAlignment.Left,
+}, tbar)
+local xBtn = new("TextButton", {
+    Size=UDim2.new(0,22,0,22),
+    Position=UDim2.new(1,-26,0,5),
+    BackgroundColor3=Color3.fromRGB(55,55,65),
+    Text="×",
+    TextColor3=COL.TEXT,
+    Font=Enum.Font.GothamBold,
+    TextSize=14,
+    BorderSizePixel=0,
+}, tbar)
+corner(5, xBtn)
+xBtn.MouseButton1Click:Connect(function() win.Visible = false end)
+
+-- config status bar
+local cfgBar = new("Frame", {
+    Size=UDim2.new(1,0,0,22),
+    Position=UDim2.new(0,0,0,32),
+    BackgroundColor3=Color3.fromRGB(12,12,16),
+    BorderSizePixel=0,
+}, win)
+local cfgLbl = new("TextLabel", {
+    Size=UDim2.new(1,-10,1,0),
+    Position=UDim2.new(0,8,0,0),
+    BackgroundTransparency=1,
+    Text="● config: waiting...",
+    TextColor3=COL.DIM,
+    Font=Enum.Font.Gotham,
+    TextSize=10,
+    TextXAlignment=Enum.TextXAlignment.Left,
+}, cfgBar)
+
+-- update status label when config changes
+RunService.Heartbeat:Connect(function()
+    if lastRaw ~= "" then
+        cfgLbl.Text = "● config: live"
+        cfgLbl.TextColor3 = COL.GREEN
+    end
+end)
+
+local tabbar = new("Frame", {
+    Size=UDim2.new(1,0,0,30),
+    Position=UDim2.new(0,0,0,54),
+    BackgroundColor3=COL.PANEL,
+    BorderSizePixel=0,
+}, win)
+stroke(COL.BORD, tabbar)
+new("UIListLayout", {
+    FillDirection=Enum.FillDirection.Horizontal,
+    SortOrder=Enum.SortOrder.LayoutOrder,
+    Padding=UDim.new(0,0)
+}, tabbar)
+
+local content = new("ScrollingFrame", {
+    Size=UDim2.new(1,0,1,-84),
+    Position=UDim2.new(0,0,0,84),
+    BackgroundTransparency=1,
+    BorderSizePixel=0,
+    ScrollBarThickness=3,
+    ScrollBarImageColor3=COL.BORD,
+    CanvasSize=UDim2.new(0,0,0,0),
+    AutomaticCanvasSize=Enum.AutomaticSize.Y,
+}, win)
+new("UIListLayout", {SortOrder=Enum.SortOrder.LayoutOrder, Padding=UDim.new(0,0)}, content)
+pad(14,14,8,12, content)
+
+-- ── UI primitives ──────────────────────────────────────────────────
+local function divider(txt, o)
+    local f = new("Frame", {Size=UDim2.new(1,0,0,24), BackgroundTransparency=1, LayoutOrder=o}, content)
+    new("TextLabel", {Size=UDim2.new(1,0,1,0), BackgroundTransparency=1,
+        Text=txt, TextColor3=COL.DIM, Font=Enum.Font.GothamBold,
+        TextSize=10, TextXAlignment=Enum.TextXAlignment.Left}, f)
+    new("Frame", {Size=UDim2.new(1,0,0,1), Position=UDim2.new(0,0,1,-1),
+        BackgroundColor3=COL.BORD, BorderSizePixel=0}, f)
+end
+
+local function spacer(o, h)
+    new("Frame", {Size=UDim2.new(1,0,0,h or 6),
+        BackgroundTransparency=1, LayoutOrder=o}, content)
+end
+
+local function lbl(txt, o)
+    new("TextLabel", {Size=UDim2.new(1,0,0,18), BackgroundTransparency=1,
+        Text=txt, TextColor3=COL.DIM, Font=Enum.Font.Gotham,
+        TextSize=11, TextXAlignment=Enum.TextXAlignment.Left, LayoutOrder=o}, content)
+end
+
+local function toggle(label, val, o, cb)
+    local f = new("Frame", {Size=UDim2.new(1,0,0,30), BackgroundTransparency=1, LayoutOrder=o}, content)
+    new("TextLabel", {Size=UDim2.new(1,-50,1,0), BackgroundTransparency=1,
+        Text=label, TextColor3=COL.TEXT, Font=Enum.Font.Gotham,
+        TextSize=13, TextXAlignment=Enum.TextXAlignment.Left}, f)
+    local track = new("Frame", {
+        Size=UDim2.new(0,38,0,20),
+        Position=UDim2.new(1,-38,0.5,-10),
+        BackgroundColor3=val and COL.ON or COL.OFF,
+        BorderSizePixel=0
+    }, f)
+    corner(10, track); stroke(COL.BORD, track)
+    local knob = new("Frame", {
+        Size=UDim2.new(0,14,0,14),
+        Position=val and UDim2.new(1,-16,0.5,-7) or UDim2.new(0,2,0.5,-7),
+        BackgroundColor3=Color3.fromRGB(255,255,255),
+        BorderSizePixel=0
+    }, track)
+    corner(7, knob)
+    local v = val
+    local btn = new("TextButton", {Size=UDim2.new(1,0,1,0), BackgroundTransparency=1, Text=""}, f)
+    btn.MouseButton1Click:Connect(function()
+        v = not v
+        track.BackgroundColor3 = v and COL.ON or COL.OFF
+        knob.Position = v and UDim2.new(1,-16,0.5,-7) or UDim2.new(0,2,0.5,-7)
+        cb(v)
+    end)
+    return {setValue=function(nv)
+        v = nv
+        track.BackgroundColor3 = v and COL.ON or COL.OFF
+        knob.Position = v and UDim2.new(1,-16,0.5,-7) or UDim2.new(0,2,0.5,-7)
+    end}
+end
+
+local function slider(label, initV, minV, maxV, o, cb)
+    local f = new("Frame", {Size=UDim2.new(1,0,0,44), BackgroundTransparency=1, LayoutOrder=o}, content)
+    local lbel = new("TextLabel", {Size=UDim2.new(1,0,0,16), BackgroundTransparency=1,
+        Text=label.." — "..math.floor(initV),
+        TextColor3=COL.TEXT, Font=Enum.Font.Gotham,
+        TextSize=12, TextXAlignment=Enum.TextXAlignment.Left}, f)
+    local track = new("Frame", {
+        Size=UDim2.new(1,0,0,6), Position=UDim2.new(0,0,0,22),
+        BackgroundColor3=COL.SLBG, BorderSizePixel=0}, f)
+    corner(3, track)
+    local fill = new("Frame", {
+        Size=UDim2.new((initV-minV)/(maxV-minV),0,1,0),
+        BackgroundColor3=COL.SLFL, BorderSizePixel=0}, track)
+    corner(3, fill)
+    local dragging = false
+    local btn = new("TextButton", {
+        Size=UDim2.new(1,0,0,24), Position=UDim2.new(0,0,0,18),
+        BackgroundTransparency=1, Text=""}, f)
+    local function upd(mx)
+        local r = math.clamp((mx - track.AbsolutePosition.X) / track.AbsoluteSize.X, 0, 1)
+        fill.Size = UDim2.new(r,0,1,0)
+        local v = minV + r*(maxV-minV)
+        lbel.Text = label.." — "..math.floor(v)
+        cb(math.floor(v))
+    end
+    btn.MouseButton1Down:Connect(function() dragging=true; upd(UIS:GetMouseLocation().X) end)
+    UIS.InputChanged:Connect(function(i)
+        if dragging and i.UserInputType==Enum.UserInputType.MouseMovement then
+            upd(UIS:GetMouseLocation().X)
+        end
+    end)
+    UIS.InputEnded:Connect(function(i)
+        if i.UserInputType==Enum.UserInputType.MouseButton1 then dragging=false end
+    end)
+end
+
+local function inputRow(placeholder, btnText, o, cb)
+    local f = new("Frame", {Size=UDim2.new(1,0,0,32), BackgroundTransparency=1, LayoutOrder=o}, content)
+    local box = new("TextBox", {
+        Size=UDim2.new(1,-90,1,0),
+        BackgroundColor3=COL.PANEL, BorderSizePixel=0,
+        PlaceholderText=placeholder, Text="",
+        TextColor3=COL.TEXT, PlaceholderColor3=COL.DIM,
+        Font=Enum.Font.Gotham, TextSize=12,
+        ClearTextOnFocus=false}, f)
+    corner(5, box); stroke(COL.BORD, box); pad(8,8,0,0, box)
+    local btn2 = new("TextButton", {
+        Size=UDim2.new(0,82,1,0), Position=UDim2.new(1,-82,0,0),
+        BackgroundColor3=COL.TAB_A, Text=btnText,
+        TextColor3=COL.TEXT, Font=Enum.Font.GothamBold,
+        TextSize=11, BorderSizePixel=0}, f)
+    corner(5, btn2); stroke(COL.BORD, btn2)
+    btn2.MouseButton1Click:Connect(function() cb(box.Text) end)
+    return box
+end
+
+local function statusRow(o)
+    return new("TextLabel", {
+        Size=UDim2.new(1,0,0,16), BackgroundTransparency=1,
+        Text="", TextColor3=COL.DIM, Font=Enum.Font.Gotham,
+        TextSize=11, TextXAlignment=Enum.TextXAlignment.Left, LayoutOrder=o}, content)
+end
+
+-- ── tabs ───────────────────────────────────────────────────────────
+local TABS     = {"Combat","Movement","Visuals","Player","Misc"}
+local activeTab = "Combat"
+local tabBtns  = {}
+local toggleRefs = {}
+
+for i, name in ipairs(TABS) do
+    local btn = new("TextButton", {
+        Size=UDim2.new(1/#TABS,0,1,0),
+        BackgroundColor3=name==activeTab and COL.TAB_A or COL.TAB_I,
+        Text=name, TextColor3=name==activeTab and COL.TEXT or COL.DIM,
+        Font=Enum.Font.GothamBold, TextSize=10,
+        BorderSizePixel=0, LayoutOrder=i}, tabbar)
+    tabBtns[name] = btn
+end
+
+local function clearContent()
+    for _, c in ipairs(content:GetChildren()) do
+        if c:IsA("Frame") or c:IsA("TextLabel") or c:IsA("TextButton") then c:Destroy() end
+    end
+end
+
+local function buildTab(name)
+    clearContent(); toggleRefs = {}
+    local o = 0
+    local function nxt() o=o+1; return o end
+
+    -- ── COMBAT ────────────────────────────────────────────────────
+    if name == "Combat" then
+        divider("SILENT AIM", nxt()); spacer(nxt())
+        local sa = toggle("Silent Aim", cfg.SA.on, nxt(), function(v) cfg.SA.on=v end)
+        toggleRefs.SA = sa; spacer(nxt())
+        slider("SA Range", cfg.SA.range, 100, 1500, nxt(), function(v) cfg.SA.range=v end)
+        spacer(nxt()); spacer(nxt())
+
+        divider("CAMLOCK", nxt()); spacer(nxt())
+        local cl = toggle("Camlock", cfg.CL.on, nxt(), function(v)
+            cfg.CL.on=v
+            if not v then camlockTarget=nil; targetedPlayer=nil end
+        end)
+        toggleRefs.CL = cl
+        lbl("C  —  lock / unlock nearest", nxt()); spacer(nxt())
+        slider("CL Range", cfg.CL.range, 100, 2000, nxt(), function(v) cfg.CL.range=v end); spacer(nxt())
+        slider("Snappiness", cfg.CL.snap*100, 1, 30, nxt(), function(v) cfg.CL.snap=v/100 end); spacer(nxt())
+        toggle("Wall Check", cfg.CL.wall, nxt(), function(v) cfg.CL.wall=v end)
+        spacer(nxt()); spacer(nxt())
+
+        divider("HITBOX", nxt()); spacer(nxt())
+        toggle("Hitbox Expander", cfg.HB.on, nxt(), function(v)
+            cfg.HB.on=v
+            if not v then clearHitboxes() end
+        end); spacer(nxt())
+        toggle("Transparent Hitbox", cfg.HB.transparent, nxt(), function(v)
+            cfg.HB.transparent=v
+        end); spacer(nxt())
+        lbl("transparent = invisible box   off = red box", nxt()); spacer(nxt())
+        local function makeHBSlider(o2, initV, cb2)
+            local f = new("Frame", {Size=UDim2.new(1,0,0,44), BackgroundTransparency=1, LayoutOrder=o2}, content)
+            local lbel2 = new("TextLabel", {Size=UDim2.new(1,0,0,16), BackgroundTransparency=1,
+                Text="Size — "..initV, TextColor3=COL.TEXT, Font=Enum.Font.Gotham,
+                TextSize=12, TextXAlignment=Enum.TextXAlignment.Left}, f)
+            local track2 = new("Frame", {Size=UDim2.new(1,0,0,6), Position=UDim2.new(0,0,0,22),
+                BackgroundColor3=COL.SLBG, BorderSizePixel=0}, f)
+            corner(3, track2)
+            local pct = (initV-5)/95
+            local fill2 = new("Frame", {Size=UDim2.new(pct,0,1,0),
+                BackgroundColor3=Color3.fromRGB(220,60,60), BorderSizePixel=0}, track2)
+            corner(3, fill2)
+            local dragging2 = false
+            local btn3 = new("TextButton", {Size=UDim2.new(1,0,0,24),
+                Position=UDim2.new(0,0,0,18), BackgroundTransparency=1, Text=""}, f)
+            local function upd2(mx)
+                local r = math.clamp((mx-track2.AbsolutePosition.X)/track2.AbsoluteSize.X, 0, 1)
+                fill2.Size = UDim2.new(r,0,1,0)
+                local v = math.floor(5+r*95)
+                lbel2.Text = "Size — "..v
+                cb2(v)
+            end
+            btn3.MouseButton1Down:Connect(function() dragging2=true; upd2(UIS:GetMouseLocation().X) end)
+            UIS.InputChanged:Connect(function(i)
+                if dragging2 and i.UserInputType==Enum.UserInputType.MouseMovement then
+                    upd2(UIS:GetMouseLocation().X)
+                end
+            end)
+            UIS.InputEnded:Connect(function(i)
+                if i.UserInputType==Enum.UserInputType.MouseButton1 then dragging2=false end
+            end)
+        end
+        makeHBSlider(nxt(), cfg.HB.size, function(v) cfg.HB.size=v end)
+        spacer(nxt()); spacer(nxt())
+
+        divider("AIM VIEWER", nxt()); spacer(nxt())
+        local av = toggle("Aim Viewer", cfg.AV.on, nxt(), function(v)
+            cfg.AV.on=v
+            if v then avTarget=getClosestEnemyMouse()
+            else avTarget=nil; aimLine.Transparency=1 end
+        end)
+        toggleRefs.AV = av
+        lbl("T  —  quick toggle | shows enemy aim line", nxt())
+
+    -- ── MOVEMENT ──────────────────────────────────────────────────
+    elseif name == "Movement" then
+        divider("SPEED", nxt()); spacer(nxt())
+        local sp = toggle("Speed Hack", cfg.SPD.on, nxt(), function(v)
+            cfg.SPD.on=v
+            if not v then local h=getHum(); if h then h.WalkSpeed=16 end end
+        end)
+        toggleRefs.SPD = sp
+        lbl("Q  —  quick toggle", nxt()); spacer(nxt())
+        slider("Walk Speed", cfg.SPD.amt, 16, 150, nxt(), function(v) cfg.SPD.amt=v end)
+        spacer(nxt()); spacer(nxt())
+
+        divider("FLY", nxt()); spacer(nxt())
+        toggle("Fly", cfg.FLY.on, nxt(), function(v)
+            cfg.FLY.on=v
+            if v then startFly() else stopFly() end
+        end); spacer(nxt())
+        slider("Fly Speed", cfg.FLY.speed, 10, 400, nxt(), function(v) cfg.FLY.speed=v end)
+        lbl("WASD + Space / LeftShift", nxt())
+        spacer(nxt()); spacer(nxt())
+
+        divider("JUMP & MISC", nxt()); spacer(nxt())
+        toggle("Wall Jump", cfg.WJ.on, nxt(), function(v) cfg.WJ.on=v end); spacer(nxt())
+        slider("Jump Power", cfg.WJ.power*10, 10, 30, nxt(), function(v) cfg.WJ.power=v/10 end); spacer(nxt())
+        toggle("No Jump Cooldown", cfg.NJC, nxt(), function(v) cfg.NJC=v end); spacer(nxt())
+        toggle("Infinite Jump", cfg.IJ, nxt(), function(v) cfg.IJ=v end); spacer(nxt())
+        toggle("Anti Trip", cfg.AT, nxt(), function(v) cfg.AT=v end); spacer(nxt())
+        toggle("Noclip", cfg.NC.on, nxt(), function(v)
+            cfg.NC.on=v
+            if v then startNoclip() else stopNoclip() end
+        end)
+
+    -- ── VISUALS ───────────────────────────────────────────────────
+    elseif name == "Visuals" then
+        divider("ESP", nxt()); spacer(nxt())
+        local espT = toggle("ESP Enabled", cfg.ESP.on, nxt(), function(v)
+            cfg.ESP.on=v
+            if not v then for _, p in ipairs(Players:GetPlayers()) do clearESP(p) end end
+        end)
+        toggleRefs.ESP = espT; spacer(nxt())
+        toggle("Names", cfg.ESP.names, nxt(), function(v)
+            cfg.ESP.names=v
+            for _, p in ipairs(Players:GetPlayers()) do clearESP(p) end
+        end); spacer(nxt())
+        toggle("Health Bar", cfg.ESP.health, nxt(), function(v)
+            cfg.ESP.health=v
+            for _, p in ipairs(Players:GetPlayers()) do clearESP(p) end
+        end); spacer(nxt())
+        toggle("Box ESP", cfg.ESP.box, nxt(), function(v)
+            cfg.ESP.box=v
+            for _, p in ipairs(Players:GetPlayers()) do clearESP(p) end
+        end)
+
+    -- ── PLAYER ────────────────────────────────────────────────────
+    elseif name == "Player" then
+        divider("APPEARANCE", nxt()); spacer(nxt())
+        toggle("Headless", cfg.HL, nxt(), function(v) cfg.HL=v; applyHeadless() end)
+        spacer(nxt()); spacer(nxt())
+
+        divider("RESET", nxt()); spacer(nxt())
+        local rb = new("TextButton", {
+            Size=UDim2.new(1,0,0,30),
+            BackgroundColor3=COL.PANEL,
+            Text="Reset Character",
+            TextColor3=COL.TEXT,
+            Font=Enum.Font.GothamBold,
+            TextSize=12,
+            BorderSizePixel=0,
+            LayoutOrder=nxt()
+        }, content)
+        corner(6, rb); stroke(COL.BORD, rb)
+        rb.MouseButton1Click:Connect(function()
+            local h = getHum(); if h then h.Health=0 end
+        end)
+        spacer(nxt()); spacer(nxt())
+
+        divider("CHAR STEALER", nxt()); spacer(nxt())
+        lbl("Copy someone's outfit by username", nxt()); spacer(nxt())
+        local cs = statusRow(nxt()); spacer(nxt())
+        inputRow("username", "Copy", nxt(), function(txt)
+            if txt=="" then cs.Text="enter a username"; cs.TextColor3=COL.RED; return end
+            cs.Text="copying..."; cs.TextColor3=COL.DIM
+            task.spawn(function()
+                local ok3, msg = copyCharacter(txt)
+                cs.Text  = ok3 and "copied: "..txt or "failed: "..msg
+                cs.TextColor3 = ok3 and COL.GREEN or COL.RED
+            end)
+        end)
+
+    -- ── MISC ──────────────────────────────────────────────────────
+    elseif name == "Misc" then
+        divider("HOTKEYS", nxt()); spacer(nxt())
+        lbl("C         camlock lock / unlock", nxt())
+        lbl("T         aim viewer toggle", nxt())
+        lbl("Q         speed hack toggle", nxt())
+        lbl("INSERT    show / hide menu", nxt())
+        spacer(nxt()); spacer(nxt())
+        divider("REMOTE CONFIG", nxt()); spacer(nxt())
+        lbl("config polls every 1s from GitHub", nxt())
+        lbl("panel: http://127.0.0.1/panel.html", nxt())
+        lbl("save on panel → updates ingame in ~1s", nxt())
+        spacer(nxt()); spacer(nxt())
+        divider("INFO", nxt()); spacer(nxt())
+        lbl("fopascc v18 | potassium | da hood", nxt())
+        lbl("silent aim: closest part, spread safe", nxt())
+        lbl("hitbox: transparent or red, size slider", nxt())
+        lbl("aim viewer: see where enemy is aiming", nxt())
+    end
+end
+
+local function switchTab(name)
+    activeTab = name
+    for _, n in ipairs(TABS) do
+        tabBtns[n].BackgroundColor3 = n==name and COL.TAB_A or COL.TAB_I
+        tabBtns[n].TextColor3       = n==name and COL.TEXT  or COL.DIM
+    end
+    buildTab(name)
+end
+
+for _, name in ipairs(TABS) do
+    tabBtns[name].MouseButton1Click:Connect(function() switchTab(name) end)
+end
+
+-- ─────────────────────────────────────────────────────────────────
+--  AIM VIEWER
+-- ─────────────────────────────────────────────────────────────────
+local avTarget = nil
+
+local aimLine = Instance.new("Part")
+aimLine.Name         = "fopascc_AimLine"
+aimLine.Anchored     = true
+aimLine.CanCollide   = false
+aimLine.CanQuery     = false
+aimLine.CastShadow   = false
+aimLine.Size         = Vector3.new(0.08,0.08,0.08)
+aimLine.Color        = Color3.fromRGB(255,0,0)
+aimLine.Material     = Enum.Material.Neon
+aimLine.Transparency = 1
+aimLine.Parent       = workspace
+
+local function drawAimLine(from, to)
+    local m = (from-to).Magnitude
+    if m < 0.1 then aimLine.Transparency=1; return end
+    aimLine.Size         = Vector3.new(0.08,0.08,m)
+    aimLine.CFrame       = CFrame.new(from:Lerp(to, 0.5), to)
+    aimLine.Transparency = 0
+end
+
+RunService.Heartbeat:Connect(function()
+    if not cfg.AV.on or not avTarget then aimLine.Transparency=1; return end
+    local char   = avTarget.Character
+    local myChar = lp.Character
+    if not char or not myChar or not myChar:FindFirstChild("HumanoidRootPart") then
+        aimLine.Transparency=1; return
+    end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if not hum or hum.Health<=0 then avTarget=nil; aimLine.Transparency=1; return end
+    local head = char:FindFirstChild("Head")
+    if not head then aimLine.Transparency=1; return end
+    local bodyFX  = char:FindFirstChild("BodyEffects")
+    local mousePos = bodyFX and bodyFX:FindFirstChild("MousePos")
+    if not mousePos then aimLine.Transparency=1; return end
+    local hasGun = char:FindFirstChild("GunScript", true) ~= nil
+    if not hasGun then aimLine.Transparency=1; return end
+    drawAimLine(head.Position, mousePos.Value)
+end)
+
+-- ─────────────────────────────────────────────────────────────────
+--  HITBOX — transparent OR red, with SelectionBox outline
+-- ─────────────────────────────────────────────────────────────────
+local hitboxObjects = {}
+
+local function applyHitbox(player)
+    if not player.Character then return end
+    local hrp = player.Character:FindFirstChild("HumanoidRootPart")
+    local hum = player.Character:FindFirstChildOfClass("Humanoid")
+    if not hrp or not hum or hum.Health <= 0 then return end
+
+    local s = cfg.HB.size
+    hrp.Size       = Vector3.new(s, s, s)
+    hrp.CanCollide = false
+
+    if cfg.HB.transparent then
+        -- invisible hitbox — no color, fully transparent
+        hrp.Transparency = 1
+        local box = hrp:FindFirstChild("HB_Box")
+        if box then box:Destroy() end
+    else
+        -- red visible hitbox with outline
+        hrp.Transparency = 0.5
+        hrp.Color        = Color3.fromRGB(255, 0, 0)
+        if not hrp:FindFirstChild("HB_Box") then
+            local box = Instance.new("SelectionBox")
+            box.Name           = "HB_Box"
+            box.Adornee        = hrp
+            box.LineThickness  = 0.05
+            box.Color3         = Color3.fromRGB(0, 0, 0)
+            box.Parent         = hrp
+        end
+    end
+
+    hitboxObjects[player] = hrp
+end
+
+local function resetHitbox(player)
+    if player.Character then
+        local hrp = player.Character:FindFirstChild("HumanoidRootPart")
+        if hrp then
+            hrp.Size         = Vector3.new(2,2,1)
+            hrp.Transparency = 1
+            hrp.Color        = Color3.fromRGB(163,162,165)
+            hrp.CanCollide   = false
+            local box = hrp:FindFirstChild("HB_Box")
+            if box then box:Destroy() end
+        end
+    end
+    hitboxObjects[player] = nil
+end
+
+function clearHitboxes()
+    for p in pairs(hitboxObjects) do resetHitbox(p) end
+    hitboxObjects = {}
+end
+
+Players.PlayerRemoving:Connect(function(p) hitboxObjects[p]=nil end)
+
+-- ─────────────────────────────────────────────────────────────────
+--  ESP — Drawing overlay
+-- ─────────────────────────────────────────────────────────────────
+function clearESP(player)
     if espObjects[player] then
         for _, obj in pairs(espObjects[player]) do
-            safeDestroy(obj)
+            pcall(function() obj:Remove() end)
         end
         espObjects[player] = nil
     end
 end
 
-local function makeLabel(parent, size, pos, color, fontSize)
-    local l = Instance.new("TextLabel", parent)
-    l.Size                   = size
-    l.Position               = pos
-    l.BackgroundTransparency = 1
-    l.TextColor3             = color
-    l.TextStrokeTransparency = 0.4
-    l.TextStrokeColor3       = Color3.new(0, 0, 0)
-    l.Font                   = Enum.Font.GothamBold
-    l.TextSize               = fontSize or 13
-    l.Text                   = ""
-    l.TextXAlignment         = Enum.TextXAlignment.Center
-    return l
+local function createESP(player)
+    clearESP(player)
+    local objs = {}
+    if cfg.ESP.names then
+        objs.name = newDraw("Text", {
+            Size=13, Center=true, Outline=true,
+            OutlineColor=Color3.fromRGB(0,0,0),
+            Color=Color3.fromRGB(255,255,255), Visible=false
+        })
+    end
+    if cfg.ESP.health then
+        objs.barBg = newDraw("Line", {Thickness=2, Color=Color3.fromRGB(30,30,30), Visible=false})
+        objs.bar   = newDraw("Line", {Thickness=2, Color=Color3.fromRGB(0,255,0),  Visible=false})
+    end
+    if cfg.ESP.box then
+        objs.box = newDraw("Square", {
+            Thickness=1, Color=Color3.fromRGB(255,255,255),
+            Filled=false, Visible=false
+        })
+    end
+    espObjects[player] = objs
 end
 
-local function buildESP(player)
-    if player == lp then return end
-
-    local function setup(character)
-        task.wait(0.5)
-        cleanESP(player)
-
-        local hrp = character:FindFirstChild("HumanoidRootPart")
-        local hum = character:FindFirstChildOfClass("Humanoid")
-        if not hrp or not hum then return end
-
-        local bb = Instance.new("BillboardGui")
-        bb.Name         = "_VANTA_ESP"
-        bb.AlwaysOnTop  = true
-        bb.Size         = UDim2.new(0, 180, 0, 80)
-        bb.StudsOffset  = Vector3.new(0, 4.5, 0)
-        bb.Enabled      = false
-        bb.Parent       = hrp
-
-        local nameLbl = makeLabel(bb,
-            UDim2.new(1, 0, 0.35, 0),
-            UDim2.new(0, 0, 0, 0),
-            Color3.fromRGB(255, 70, 70), 14)
-
-        local hpLbl = makeLabel(bb,
-            UDim2.new(1, 0, 0.3, 0),
-            UDim2.new(0, 0, 0.35, 0),
-            Color3.fromRGB(80, 255, 120), 11)
-
-        local distLbl = makeLabel(bb,
-            UDim2.new(1, 0, 0.25, 0),
-            UDim2.new(0, 0, 0.65, 0),
-            Color3.fromRGB(180, 180, 180), 10)
-
-        local weapLbl = makeLabel(bb,
-            UDim2.new(1, 0, 0.2, 0),
-            UDim2.new(0, 0, 0.82, 0),
-            Color3.fromRGB(255, 200, 80), 9)
-
-        -- health bar frame
-        local barFrame = Instance.new("Frame", bb)
-        barFrame.Size = UDim2.new(1, 0, 0.08, 0)
-        barFrame.Position = UDim2.new(0, 0, 0.92, 0)
-        barFrame.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
-        barFrame.BorderSizePixel = 0
-
-        local barFill = Instance.new("Frame", barFrame)
-        barFill.Size = UDim2.new(1, 0, 1, 0)
-        barFill.BackgroundColor3 = Color3.fromRGB(80, 255, 120)
-        barFill.BorderSizePixel = 0
-
-        espObjects[player] = {bb, barFrame}
-
-        local conn
-        conn = RunService.Heartbeat:Connect(function()
-            if not bb or not bb.Parent then
-                pcall(function() conn:Disconnect() end) return
+local function updateESP()
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p == lp then continue end
+        if not cfg.ESP.on then clearESP(p); continue end
+        if not espObjects[p] then createESP(p) end
+        local objs = espObjects[p]; if not objs then continue end
+        if not p.Character or not p.Character:FindFirstChild("HumanoidRootPart") then
+            for _, o in pairs(objs) do o.Visible=false end; continue
+        end
+        local root = p.Character.HumanoidRootPart
+        local hum  = p.Character:FindFirstChildOfClass("Humanoid")
+        local head = p.Character:FindFirstChild("Head")
+        local sp, on = cam:WorldToViewportPoint(root.Position)
+        if not on or sp.Z < 0 then
+            for _, o in pairs(objs) do o.Visible=false end; continue
+        end
+        if objs.name then
+            local hx, hy = sp.X, sp.Y-30
+            if head then
+                local hsp = cam:WorldToViewportPoint(head.Position)
+                hx, hy = hsp.X, hsp.Y-16
             end
+            objs.name.Text     = p.DisplayName
+            objs.name.Position = Vector2.new(hx, hy)
+            objs.name.Color    = (p==targetedPlayer)
+                and Color3.fromRGB(255,50,50)
+                or  Color3.fromRGB(255,255,255)
+            objs.name.Visible  = true
+        end
+        if objs.bar and hum then
+            local ratio = math.clamp(hum.Health/hum.MaxHealth, 0, 1)
+            local barH  = 40
+            local x     = sp.X - 24
+            local yTop  = sp.Y - barH/2
+            objs.barBg.From = Vector2.new(x,yTop)
+            objs.barBg.To   = Vector2.new(x,yTop+barH)
+            objs.barBg.Visible = true
+            objs.bar.From   = Vector2.new(x,yTop+barH)
+            objs.bar.To     = Vector2.new(x,yTop+barH-barH*ratio)
+            objs.bar.Color  = Color3.fromHSV(ratio*0.33,1,1)
+            objs.bar.Visible = true
+        end
+        if objs.box then
+            local scale = 1/sp.Z
+            local w = 50*scale*100; local h = 80*scale*100
+            objs.box.Position = Vector2.new(sp.X-w/2, sp.Y-h/2)
+            objs.box.Size     = Vector2.new(w, h)
+            objs.box.Visible  = true
+        end
+    end
+end
 
-            local espCfg = deepGet(cfg, "Visual", "ESP")
-            local root   = getRoot()
+Players.PlayerRemoving:Connect(function(p) clearESP(p) end)
 
-            if not espCfg or not espCfg.Enabled or not root then
-                bb.Enabled = false return
+-- ─────────────────────────────────────────────────────────────────
+--  SILENT AIM
+-- ─────────────────────────────────────────────────────────────────
+local function setupSilentAim()
+    if not _hook then return end
+    local old
+    old = _hook(game, "__namecall", _closure(function(self, ...)
+        local method = getnamecallmethod()
+        local args   = {...}
+        if cfg.SA.on and _saPart and self == workspace then
+            local ok3, aimPos = pcall(function() return _saPart.Position end)
+            if ok3 and aimPos then
+                if method == "Raycast" then
+                    if typeof(args[1])=="Vector3" and typeof(args[2])=="Vector3" then
+                        local dir = aimPos - args[1]
+                        if dir.Magnitude > 0.5 then args[2]=dir.Unit*args[2].Magnitude end
+                    end
+                elseif method=="FindPartOnRayWithIgnoreList" or method=="FindPartOnRay" then
+                    local ray = args[1]
+                    if ray then
+                        local dir = aimPos - ray.Origin
+                        if dir.Magnitude > 0.5 then
+                            args[1] = Ray.new(ray.Origin, dir.Unit*ray.Direction.Magnitude)
+                        end
+                    end
+                end
             end
+        end
+        return old(self, table.unpack(args))
+    end))
+end
+pcall(setupSilentAim)
 
-            local d = dist3(hrp.Position, root.Position)
-            local maxD = espCfg.MaxDistance or 1000
+-- ─────────────────────────────────────────────────────────────────
+--  CAMLOCK
+-- ─────────────────────────────────────────────────────────────────
+local CAMLOCK_WEAPONS = {"double-barrel sg","tactricalshotgun","tacticalshotgun","revolver"}
+local _weaponOk = false; local _wallBlocked = false
+local _tCW = 0;          local _tCWall = 0
 
-            bb.Enabled = d <= maxD
+local function camlockWeaponOk()
+    local char = lp.Character; if not char then return false end
+    for _, obj in ipairs(char:GetChildren()) do
+        if obj:IsA("Tool") then
+            local nm = stripBrackets(obj.Name)
+            for _, w in ipairs(CAMLOCK_WEAPONS) do
+                if nm:find(w,1,true) then return true end
+            end
+        end
+    end
+    return false
+end
 
-            -- name
-            nameLbl.Visible = espCfg.Names == true
-            nameLbl.Text    = player.Name
+local function wallBetween(root)
+    if not root then return true end
+    local origin = cam.CFrame.Position
+    local dir    = root.Position - origin
+    local params = RaycastParams.new()
+    params.FilterType                  = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances  = {lp.Character}
+    local result = workspace:Raycast(origin, dir, params)
+    if not result then return false end
+    local model = result.Instance:FindFirstAncestorOfClass("Model")
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p~=lp and p.Character==model then return false end
+    end
+    return true
+end
 
-            -- health
-            local hp    = hum.Health
-            local maxHp = hum.MaxHealth
-            local hpPct = maxHp > 0 and (hp / maxHp) or 0
-            hpLbl.Visible = espCfg.Health == true
-            hpLbl.Text    = math.floor(hp) .. " / " .. math.floor(maxHp)
-            hpLbl.TextColor3 = Color3.fromRGB(
-                clamp(255 - math.floor(hpPct * 255), 80, 255),
-                clamp(math.floor(hpPct * 255), 80, 255),
-                80)
+local function clearCamlock()
+    camlockTarget=nil; targetedPlayer=nil; cfg.CL.on=false
+    if toggleRefs.CL then toggleRefs.CL.setValue(false) end
+end
 
-            barFrame.Visible = espCfg.Health == true
-            barFill.Size = UDim2.new(hpPct, 0, 1, 0)
-            barFill.BackgroundColor3 = hpLbl.TextColor3
-
-            -- distance
-            distLbl.Visible = espCfg.Distance == true
-            distLbl.Text    = round(d, 1) .. "m"
-
-            -- weapon (Da Hood specific — look for tool in character)
-            local tool = character:FindFirstChildOfClass("Tool")
-            weapLbl.Visible = true
-            weapLbl.Text    = tool and ("[" .. tool.Name .. "]") or ""
+local function bindDeathWatch(player)
+    if not player then return end
+    local function watchChar(char)
+        local hum = char:FindFirstChildOfClass("Humanoid"); if not hum then return end
+        hum.Died:Connect(function()
+            if camlockTarget==player then clearCamlock() end
+        end)
+        hum:GetPropertyChangedSignal("Health"):Connect(function()
+            if camlockTarget==player and hum.Health<=0 then clearCamlock() end
         end)
     end
-
-    if player.Character then setup(player.Character) end
-    player.CharacterAdded:Connect(setup)
-    player.CharacterRemoving:Connect(function() cleanESP(player) end)
-end
-
-for _, p in pairs(Players:GetPlayers()) do buildESP(p) end
-Players.PlayerAdded:Connect(buildESP)
-Players.PlayerRemoving:Connect(cleanESP)
-
--- ═══════════════════════════════════════════════════════
---  CHAMS SYSTEM (SelectionBox per part)
--- ═══════════════════════════════════════════════════════
-
-local function cleanChams(player)
-    if chamsParts[player] then
-        for _, obj in pairs(chamsParts[player]) do
-            safeDestroy(obj)
-        end
-        chamsParts[player] = nil
-    end
-end
-
-local function applyChams(player)
-    if player == lp then return end
-
-    local function setup(character)
-        task.wait(0.5)
-        cleanChams(player)
-        chamsParts[player] = {}
-
-        for _, part in pairs(character:GetDescendants()) do
-            if part:IsA("BasePart") then
-                local box = Instance.new("SelectionBox")
-                box.Adornee             = part
-                box.Color3              = Color3.fromRGB(255, 50, 50)
-                box.LineThickness       = 0.04
-                box.SurfaceTransparency = 0.75
-                box.SurfaceColor3       = Color3.fromRGB(255, 50, 50)
-                box.Visible             = false
-                box.Parent              = part
-                table.insert(chamsParts[player], box)
-            end
-        end
-    end
-
-    if player.Character then setup(player.Character) end
-    player.CharacterAdded:Connect(setup)
-    player.CharacterRemoving:Connect(function() cleanChams(player) end)
-end
-
-for _, p in pairs(Players:GetPlayers()) do applyChams(p) end
-Players.PlayerAdded:Connect(applyChams)
-Players.PlayerRemoving:Connect(cleanChams)
-
--- update chams visibility every frame
-RunService.Heartbeat:Connect(function()
-    local cCfg = deepGet(cfg, "Visual", "Chams")
-    local on   = cCfg and cCfg.Enabled or false
-    for _, boxes in pairs(chamsParts) do
-        for _, box in pairs(boxes) do
-            if box and box.Parent then
-                box.Visible = on
-            end
-        end
-    end
-end)
-
--- ═══════════════════════════════════════════════════════
---  HITBOX EXPANDER
--- ═══════════════════════════════════════════════════════
-
-RunService.Heartbeat:Connect(function()
-    local hbCfg = deepGet(cfg, "Combat", "HitboxExpander")
-    if not hbCfg or not hbCfg.Enabled then return end
-
-    local s = hbCfg.Size or 4.32
-
-    for _, p in pairs(Players:GetPlayers()) do
-        if p ~= lp and p.Character then
-            local hrp = p.Character:FindFirstChild("HumanoidRootPart")
-            if hrp then
-                hrp.Size = Vector3.new(s, s, s)
-            end
-        end
-    end
-end)
-
--- ═══════════════════════════════════════════════════════
---  AIM ASSIST (camera lerp, no metamethod needed)
--- ═══════════════════════════════════════════════════════
-
-RunService.Heartbeat:Connect(function()
-    local aCfg = deepGet(cfg, "Combat", "AimAssist")
-    if not aCfg or not aCfg.Enabled then return end
-
-    local root = getRoot()
-    if not root then return end
-
-    local fov  = aCfg.FOVSize    or 300
-    local snap = aCfg.Snappiness or 0.1
-
-    local target, _ = getClosestToCenter(fov)
-    if not target then return end
-
-    local hrp = target.Character and target.Character:FindFirstChild("HumanoidRootPart")
-    if not hrp then return end
-
-    local targetCF = CFrame.new(Camera.CFrame.Position, hrp.Position)
-    Camera.CFrame  = Camera.CFrame:Lerp(targetCF, clamp(snap, 0.001, 1))
-end)
-
--- ═══════════════════════════════════════════════════════
---  TRIGGERBOT
--- ═══════════════════════════════════════════════════════
-
-RunService.Heartbeat:Connect(function()
-    local tbCfg = deepGet(cfg, "Combat", "TriggerBot")
-    if not tbCfg or not tbCfg.Enabled or tbCooldown then return end
-
-    local root = getRoot()
-    if not root then return end
-
-    local fov    = 50
-    local target, d = getClosestToCenter(fov)
-    if not target then return end
-
-    tbCooldown = true
-    mouse1press()
-    task.wait(0.05)
-    mouse1release()
-
-    local cd = ((tbCfg.ClickCooldown or 0) / 1000)
-    task.delay(math.max(cd, 0.05), function()
-        tbCooldown = false
+    if player.Character then watchChar(player.Character) end
+    player.CharacterAdded:Connect(function(c) task.wait(0.05); watchChar(c) end)
+    player.CharacterRemoving:Connect(function()
+        if camlockTarget==player then clearCamlock() end
     end)
+end
+
+Players.PlayerRemoving:Connect(function(p)
+    if camlockTarget==p then clearCamlock() end
+    if targetedPlayer==p then targetedPlayer=nil end
 end)
 
--- ═══════════════════════════════════════════════════════
---  SPEED HACK
--- ═══════════════════════════════════════════════════════
-
-local DEFAULT_SPEED = 16
-
-RunService.Heartbeat:Connect(function()
-    local sCfg = deepGet(cfg, "Character", "SpeedHack")
-    local hum  = getHum()
-    if not hum then return end
-
-    if not sCfg or not sCfg.Enabled then
-        hum.WalkSpeed = DEFAULT_SPEED
-        return
+RunService.RenderStepped:Connect(function(dt)
+    if not cfg.CL.on then return end
+    _tCW += dt
+    if _tCW >= 0.25 then _weaponOk=camlockWeaponOk(); _tCW=0 end
+    if not _weaponOk then return end
+    if not camlockTarget then return end
+    if not isAlive(camlockTarget) then clearCamlock(); return end
+    local char = camlockTarget.Character
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    if not root then clearCamlock(); return end
+    if cfg.CL.wall then
+        _tCWall += dt
+        if _tCWall >= 0.1 then _wallBlocked=wallBetween(root); _tCWall=0 end
+        if _wallBlocked then return end
     end
-
-    local act    = sCfg.Activation or "Toggle"
-    local active = false
-
-    if act == "Always" then
-        active = true
-    elseif act == "Hold" then
-        active = UserInputService:IsKeyDown(getKey(sCfg.Key))
-    elseif act == "Toggle" then
-        active = toggles["speed"] or false
-    end
-
-    hum.WalkSpeed = active and (sCfg.Value or DEFAULT_SPEED) or DEFAULT_SPEED
+    local head   = char:FindFirstChild("Head")
+    local aimPos = head and head.Position or root.Position
+    cam.CFrame   = cam.CFrame:Lerp(CFrame.new(cam.CFrame.Position, aimPos), cfg.CL.snap)
 end)
 
--- ═══════════════════════════════════════════════════════
---  INFINITE JUMP
--- ═══════════════════════════════════════════════════════
+local function handleC()
+    if cfg.CL.on and camlockTarget then clearCamlock(); return end
+    local enemy = getClosestEnemy(cfg.CL.range)
+    if not enemy then return end
+    camlockTarget=enemy; targetedPlayer=enemy; cfg.CL.on=true
+    if toggleRefs.CL then toggleRefs.CL.setValue(true) end
+    bindDeathWatch(enemy)
+end
 
-UserInputService.JumpRequest:Connect(function()
-    local jCfg = deepGet(cfg, "Character", "InfJump")
-    local hum  = getHum()
-    if jCfg and jCfg.Enabled and hum then
-        hum:ChangeState(Enum.HumanoidStateType.Jumping)
-    end
-end)
-
--- ═══════════════════════════════════════════════════════
---  NOCLIP
--- ═══════════════════════════════════════════════════════
-
-RunService.Stepped:Connect(function()
-    local nCfg = deepGet(cfg, "Character", "Noclip")
-    if not nCfg or not nCfg.Enabled then return end
-    if not toggles["noclip"] then return end
-
-    local char = getChar()
-    if not char then return end
-
-    for _, part in pairs(char:GetDescendants()) do
-        if part:IsA("BasePart") then
-            part.CanCollide = false
-        end
-    end
-end)
-
--- ═══════════════════════════════════════════════════════
+-- ─────────────────────────────────────────────────────────────────
 --  FLY
--- ═══════════════════════════════════════════════════════
+-- ─────────────────────────────────────────────────────────────────
+local flyConn = nil
 
-RunService.Heartbeat:Connect(function()
-    local fCfg     = deepGet(cfg, "Character", "Fly")
-    local root     = getRoot()
-    local shouldFly = fCfg
-        and fCfg.Enabled
-        and (toggles["fly"] or false)
-        and root ~= nil
+function startFly()
+    if flyConn then return end
+    flyConn = RunService.RenderStepped:Connect(function()
+        local r = getRoot(); local h = getHum()
+        if not r or not h then return end
+        h.PlatformStand = true
+        local dir = Vector3.zero
+        if UIS:IsKeyDown(Enum.KeyCode.W)         then dir += cam.CFrame.LookVector  end
+        if UIS:IsKeyDown(Enum.KeyCode.S)         then dir -= cam.CFrame.LookVector  end
+        if UIS:IsKeyDown(Enum.KeyCode.A)         then dir -= cam.CFrame.RightVector end
+        if UIS:IsKeyDown(Enum.KeyCode.D)         then dir += cam.CFrame.RightVector end
+        if UIS:IsKeyDown(Enum.KeyCode.Space)     then dir += Vector3.new(0,1,0)     end
+        if UIS:IsKeyDown(Enum.KeyCode.LeftShift) then dir -= Vector3.new(0,1,0)     end
+        r.Velocity = dir.Magnitude > 0 and dir.Unit*cfg.FLY.speed or Vector3.zero
+    end)
+end
 
-    -- activate
-    if shouldFly and not flyActive then
-        flyBG = Instance.new("BodyGyro", root)
-        flyBG.MaxTorque = Vector3.new(1e9, 1e9, 1e9)
-        flyBG.D = 100
-        flyBG.P = 1e4
+function stopFly()
+    if flyConn then flyConn:Disconnect(); flyConn=nil end
+    local h = getHum(); if h then h.PlatformStand=false end
+    local r = getRoot(); if r then r.Velocity=Vector3.zero end
+end
 
-        flyBV = Instance.new("BodyVelocity", root)
-        flyBV.MaxForce = Vector3.new(1e9, 1e9, 1e9)
-        flyBV.Velocity = Vector3.zero
+-- ─────────────────────────────────────────────────────────────────
+--  NOCLIP
+-- ─────────────────────────────────────────────────────────────────
+local noclipConn = nil
 
-        flyActive = true
-        log("fly ON")
-    end
-
-    -- deactivate
-    if not shouldFly and flyActive then
-        safeDestroy(flyBG) flyBG = nil
-        safeDestroy(flyBV) flyBV = nil
-        flyActive = false
-        log("fly OFF")
-    end
-
-    -- move
-    if shouldFly and flyBV and flyBG and root then
-        local spd = fCfg.Speed or 60
-        local mv  = Vector3.zero
-
-        if UserInputService:IsKeyDown(Enum.KeyCode.W) then
-            mv += Camera.CFrame.LookVector
-        end
-        if UserInputService:IsKeyDown(Enum.KeyCode.S) then
-            mv -= Camera.CFrame.LookVector
-        end
-        if UserInputService:IsKeyDown(Enum.KeyCode.A) then
-            mv -= Camera.CFrame.RightVector
-        end
-        if UserInputService:IsKeyDown(Enum.KeyCode.D) then
-            mv += Camera.CFrame.RightVector
-        end
-        if UserInputService:IsKeyDown(Enum.KeyCode.Space) then
-            mv += Vector3.new(0, 1, 0)
-        end
-        if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then
-            mv -= Vector3.new(0, 1, 0)
-        end
-
-        if mv.Magnitude > 0 then
-            mv = mv.Unit
-        end
-
-        flyBV.Velocity = mv * spd
-        flyBG.CFrame   = Camera.CFrame
-    end
-end)
-
--- ═══════════════════════════════════════════════════════
---  MACRO (auto click)
--- ═══════════════════════════════════════════════════════
-
-RunService.Heartbeat:Connect(function(dt)
-    local mCfg = deepGet(cfg, "Character", "Macro")
-    if not mCfg or not mCfg.Enabled then
-        macroTimer = 0 return
-    end
-
-    local active = false
-    local act    = mCfg.Activation or "Hold"
-
-    if act == "Hold" then
-        active = UserInputService:IsKeyDown(getKey(mCfg.Key))
-    elseif act == "Toggle" then
-        active = toggles["macro"] or false
-    end
-
-    if not active then
-        macroTimer = 0 return
-    end
-
-    macroTimer += dt
-    local interval = mCfg.Interval or 0.015
-
-    if macroTimer >= interval then
-        macroTimer = 0
-        mouse1press()
-        task.wait(0.016)
-        mouse1release()
-    end
-end)
-
--- ═══════════════════════════════════════════════════════
---  ANTI STOMP
--- ═══════════════════════════════════════════════════════
-
-RunService.Heartbeat:Connect(function()
-    local asCfg = deepGet(cfg, "Utilities", "AntiStomp")
-    if not asCfg or not asCfg.Enabled then return end
-
-    local root = getRoot()
-    if root then
-        root.CanBeSeatedIn = false
-    end
-end)
-
--- ═══════════════════════════════════════════════════════
---  PANIC GROUND (handled in InputBegan above)
--- ═══════════════════════════════════════════════════════
-
--- ═══════════════════════════════════════════════════════
---  REPORT SYSTEM
--- ═══════════════════════════════════════════════════════
-
-local function setupReportSystem()
-    local rCfg = deepGet(cfg, "Utilities", "ReportSystem")
-    if not rCfg or not rCfg.Enabled then return end
-
-    -- Da Hood uses RemoteEvents for reporting
-    -- listen for incoming report remotes
-    local rs = ReplicatedStorage:FindFirstChild("Events")
-    if not rs then return end
-
-    local reportEvent = rs:FindFirstChild("ReportPlayer")
-    if not reportEvent then return end
-
-    reportEvent.OnClientEvent:Connect(function(reporter)
-        if rCfg.Notify then
-            notify(SCRIPT_NAME, reporter.Name .. " reported you!", 4)
-        end
-        if rCfg.ReportBack then
-            pcall(function()
-                reportEvent:FireServer(reporter)
-            end)
+function startNoclip()
+    if noclipConn then return end
+    noclipConn = RunService.Stepped:Connect(function()
+        local char = getChar(); if not char then return end
+        for _, p in ipairs(char:GetDescendants()) do
+            if p:IsA("BasePart") then p.CanCollide=false end
         end
     end)
 end
 
-task.delay(3, setupReportSystem)
-
--- ═══════════════════════════════════════════════════════
---  FOV CIRCLE (visual indicator for aim assist / silent aim)
--- ═══════════════════════════════════════════════════════
-
-local fovCircle = Drawing.new("Circle")
-fovCircle.Visible   = false
-fovCircle.Thickness = 1
-fovCircle.Color     = Color3.fromRGB(255, 255, 255)
-fovCircle.Filled    = false
-fovCircle.NumSides  = 64
-
-RunService.Heartbeat:Connect(function()
-    local aCfg  = deepGet(cfg, "Combat", "AimAssist")
-    local saCfg = deepGet(cfg, "Combat", "SilentAim")
-
-    local showFov = (aCfg and aCfg.Enabled) or (saCfg and saCfg.Enabled)
-    local fovSize = 300
-
-    if aCfg and aCfg.Enabled then fovSize = aCfg.FOVSize or 300 end
-    if saCfg and saCfg.Enabled then fovSize = saCfg.FOVSize or 134 end
-
-    fovCircle.Visible  = showFov or false
-    fovCircle.Radius   = fovSize
-    fovCircle.Position = screenCenter()
-end)
-
--- ═══════════════════════════════════════════════════════
---  CROSSHAIR
--- ═══════════════════════════════════════════════════════
-
-local crosshairLines = {}
-do
-    local function makeLine(color)
-        local l = Drawing.new("Line")
-        l.Visible   = false
-        l.Color     = color or Color3.fromRGB(255, 255, 255)
-        l.Thickness = 1
-        return l
-    end
-    crosshairLines.h = makeLine(Color3.fromRGB(255, 255, 255))
-    crosshairLines.v = makeLine(Color3.fromRGB(255, 255, 255))
-    crosshairLines.dot = Drawing.new("Circle")
-    crosshairLines.dot.Visible   = false
-    crosshairLines.dot.Radius    = 2
-    crosshairLines.dot.Filled    = true
-    crosshairLines.dot.Color     = Color3.fromRGB(255, 80, 80)
-    crosshairLines.dot.NumSides  = 16
+function stopNoclip()
+    if noclipConn then noclipConn:Disconnect(); noclipConn=nil end
 end
 
-local CROSSHAIR_SIZE = 10
-local CROSSHAIR_GAP  = 3
+-- ─────────────────────────────────────────────────────────────────
+--  HEADLESS
+-- ─────────────────────────────────────────────────────────────────
+function applyHeadless()
+    local char = getChar(); if not char then return end
+    local head = char:FindFirstChild("Head")
+    if head and cfg.HL then
+        head.Size = Vector3.new(0.001,0.001,0.001)
+        head.LocalTransparencyModifier = 1
+        local mesh = head:FindFirstChildOfClass("SpecialMesh")
+        if mesh then mesh.Scale=Vector3.zero end
+    end
+end
 
-RunService.Heartbeat:Connect(function()
-    local vCfg = deepGet(cfg, "Visual", "Crosshair")
-    local show = vCfg and vCfg.Enabled or false
-    local c    = screenCenter()
+if lp.Character then task.wait(1); applyHeadless() end
+lp.CharacterAdded:Connect(function() task.wait(1); applyHeadless() end)
 
-    crosshairLines.h.Visible = show
-    crosshairLines.v.Visible = show
-    crosshairLines.dot.Visible = show
-
-    if show then
-        crosshairLines.h.From     = Vector2.new(c.X - CROSSHAIR_SIZE, c.Y)
-        crosshairLines.h.To       = Vector2.new(c.X - CROSSHAIR_GAP,  c.Y)
-        crosshairLines.v.From     = Vector2.new(c.X, c.Y - CROSSHAIR_SIZE)
-        crosshairLines.v.To       = Vector2.new(c.X, c.Y - CROSSHAIR_GAP)
-        crosshairLines.dot.Position = c
-
-        local col = vCfg.Color
-        if col then
-            local color = Color3.fromRGB(col[1] or 255, col[2] or 255, col[3] or 255)
-            crosshairLines.h.Color   = color
-            crosshairLines.v.Color   = color
+-- ─────────────────────────────────────────────────────────────────
+--  CHAR STEALER
+-- ─────────────────────────────────────────────────────────────────
+function copyCharacter(targetName)
+    local char = getChar(); if not char then return false,"no char" end
+    local target = nil
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p.Name:lower()==targetName:lower() or
+           p.DisplayName:lower()==targetName:lower() then
+            target=p; break
         end
     end
-end)
+    if not target then return false,"player not found" end
+    local tChar = target.Character; if not tChar then return false,"no char" end
+    local tColors = tChar:FindFirstChildOfClass("BodyColors")
+    local myColors = char:FindFirstChildOfClass("BodyColors")
+    if tColors and myColors then
+        for _, prop in ipairs({"HeadColor3","TorsoColor3","LeftArmColor3",
+            "RightArmColor3","LeftLegColor3","RightLegColor3"}) do
+            pcall(function() myColors[prop]=tColors[prop] end)
+        end
+    end
+    for _, cls in ipairs({"Shirt","Pants","ShirtGraphic"}) do
+        local tItem  = tChar:FindFirstChildOfClass(cls)
+        local myItem = char:FindFirstChildOfClass(cls)
+        if tItem then
+            if myItem then
+                for _, prop in ipairs({"ShirtTemplate","PantsTemplate","Graphic"}) do
+                    pcall(function() myItem[prop]=tItem[prop] end)
+                end
+            else
+                local c = tItem:Clone(); c.Parent=char
+            end
+        end
+    end
+    for _, acc in ipairs(char:GetChildren()) do
+        if acc:IsA("Accessory") then acc:Destroy() end
+    end
+    for _, acc in ipairs(tChar:GetChildren()) do
+        if acc:IsA("Accessory") then local c=acc:Clone(); c.Parent=char end
+    end
+    local tHead  = tChar:FindFirstChild("Head")
+    local myHead = char:FindFirstChild("Head")
+    if tHead and myHead then
+        local tFace  = tHead:FindFirstChild("face")
+        local myFace = myHead:FindFirstChild("face")
+        if tFace and myFace then pcall(function() myFace.Texture=tFace.Texture end) end
+    end
+    return true,"done"
+end
 
--- ═══════════════════════════════════════════════════════
---  CHARACTER RESPAWN HANDLER
--- ═══════════════════════════════════════════════════════
+-- ─────────────────────────────────────────────────────────────────
+--  HEARTBEAT LOOP
+-- ─────────────────────────────────────────────────────────────────
+RunService.Heartbeat:Connect(function(dt)
+    local hum  = getHum()
+    local root = getRoot()
 
-lp.CharacterAdded:Connect(function(newChar)
-    char = newChar
-    task.wait(0.5)
-
-    -- re-apply speed if it was on
-    local sCfg = deepGet(cfg, "Character", "SpeedHack")
-    local hum  = newChar:FindFirstChildOfClass("Humanoid")
-    if sCfg and sCfg.Enabled and hum and toggles["speed"] then
-        hum.WalkSpeed = sCfg.Value or 16
+    if hum and not cfg.FLY.on then
+        hum.WalkSpeed = cfg.SPD.on and cfg.SPD.amt or 16
+        if cfg.NJC then hum:SetAttribute("JumpCooldown",0) end
+        if cfg.IJ and UIS:IsKeyDown(Enum.KeyCode.Space) then
+            hum:ChangeState(Enum.HumanoidStateType.Jumping)
+        end
     end
 
-    -- reset fly on respawn
-    if flyActive then
-        safeDestroy(flyBG) flyBG = nil
-        safeDestroy(flyBV) flyBV = nil
-        flyActive = false
-        toggles["fly"] = false
+    if root and cfg.AT then root.RotVelocity=Vector3.zero end
+
+    -- silent aim cache
+    if cfg.SA.on then
+        _saTimer += dt
+        if _saTimer >= 0.1 then
+            local enemy = getClosestEnemy(cfg.SA.range)
+            _saPart = enemy and getClosestPart(enemy) or nil
+            _saTimer = 0
+        end
+        if _saPart and not _saPart.Parent then _saPart=nil end
+    else
+        _saPart = nil
     end
 
-    log("character respawned — features reset")
+    -- hitbox per-frame
+    if cfg.HB.on then
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= lp then applyHitbox(p) end
+        end
+    end
+
+    -- ESP throttled to 20fps
+    _tESP += dt
+    if _tESP >= 0.05 then updateESP(); _tESP=0 end
 end)
 
--- ═══════════════════════════════════════════════════════
---  STARTUP NOTIFICATION
--- ═══════════════════════════════════════════════════════
+-- ─────────────────────────────────────────────────────────────────
+--  WALL JUMP + INPUT
+-- ─────────────────────────────────────────────────────────────────
+UIS.InputBegan:Connect(function(i, gp)
+    if gp then return end
 
-task.delay(1, function()
-    notify(SCRIPT_NAME, "Loaded v" .. VERSION .. " | polling every " .. POLL_RATE .. "s", 4)
-    log("loaded v" .. VERSION)
+    if i.KeyCode == Enum.KeyCode.Space and cfg.WJ.on then
+        local hum  = getHum()
+        local root = getRoot()
+        if hum and root then
+            local params = RaycastParams.new()
+            params.FilterType                 = Enum.RaycastFilterType.Exclude
+            params.FilterDescendantsInstances = {lp.Character}
+            local result = workspace:Raycast(root.Position, root.CFrame.LookVector*3, params)
+            if result then
+                root.Velocity = Vector3.new(
+                    root.CFrame.LookVector.X*-80, 80, root.CFrame.LookVector.Z*-80)
+            else
+                hum.JumpPower = 80*cfg.WJ.power
+                hum:ChangeState(Enum.HumanoidStateType.Jumping)
+                task.delay(0.1, function() if hum then hum.JumpPower=50 end end)
+            end
+        end
+    end
+
+    if i.KeyCode == Enum.KeyCode.C then handleC() end
+
+    if i.KeyCode == Enum.KeyCode.T then
+        cfg.AV.on = not cfg.AV.on
+        if cfg.AV.on then avTarget=getClosestEnemyMouse()
+        else avTarget=nil; aimLine.Transparency=1 end
+        if toggleRefs.AV then toggleRefs.AV.setValue(cfg.AV.on) end
+    end
+
+    if i.KeyCode == Enum.KeyCode.Q then
+        cfg.SPD.on = not cfg.SPD.on
+        if not cfg.SPD.on then local h=getHum(); if h then h.WalkSpeed=16 end end
+        if toggleRefs.SPD then toggleRefs.SPD.setValue(cfg.SPD.on) end
+    end
+
+    if i.KeyCode == Enum.KeyCode.Insert then
+        win.Visible = not win.Visible
+    end
 end)
 
--- ═══════════════════════════════════════════════════════
---  END
--- ═══════════════════════════════════════════════════════
+-- ─────────────────────────────────────────────────────────────────
+--  BOOT
+-- ─────────────────────────────────────────────────────────────────
+switchTab("Combat")
+print("[fopascc v18] loaded — INSERT=menu | C=camlock | T=aimviewer | Q=speed | config polls 1s")
