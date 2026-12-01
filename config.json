@@ -26,8 +26,8 @@
   },
   "Character": {
     "SpeedHack": {
-      "Enabled": false,
-      "Value": 16,
+      "Enabled": true,
+      "Value": 36,
       "Activation": "Toggle",
       "Key": "Q"
     },
